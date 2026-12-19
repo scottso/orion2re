@@ -208,9 +208,11 @@ For other platforms, replace the preset in both the configure and build commands
 | Windows x86 | `win32-release` | `win32-debug` |
 
 Use a game directory appropriate for that platform, such as
-`-DORION2RE_GAME_DIR="C:/Games/Master of Orion II"` on Windows. Launch
-`orion2re.exe` on Windows or `Orion2 Redone.app` on macOS after a release build.
-macOS debug builds use the `orion2re` executable directly.
+`-DORION2RE_GAME_DIR="C:/Games/Master of Orion II"` on Windows. On macOS,
+`ORION2RE_GAME_DIR` is ignored: builds never copy anything into a game folder.
+Launch `orion2re.exe` on Windows, or `Orion2 Redone.app` from the build folder on
+macOS, after a release build. macOS debug builds use the `orion2re` executable
+directly.
 
 For additional profiles, including sanitizer and router-only builds, see
 [`CMakePresets.json`](CMakePresets.json). The `linux-router` preset builds only
@@ -271,7 +273,7 @@ but it does not include a crash backtrace.
 #### Runtime data and mods
 
 Normal game builds package `data/base/` as `data/base.zip` and each supported mod
-under `data/mods/` as a ZIP, then copy them into `ORION2RE_GAME_DIR` when it is set.
+under `data/mods/` as a ZIP, then copy them into `ORION2RE_GAME_DIR` when it is set (never on macOS).
 Without that option, the executable and packaged data stay in the build directory,
 such as `out/build/Linux/linux-release/`.
 
@@ -282,8 +284,8 @@ cmake --build --preset linux-release --target package-supported-mods
 cmake --build --preset linux-release --target deploy-supported-mods
 ```
 
-The second command requires `ORION2RE_GAME_DIR` to be set. Mod archives are written
-under the build directory at `data/mods/<package>.zip`.
+The second command requires `ORION2RE_GAME_DIR` to be set and is unavailable on
+macOS. Mod archives are written under the build directory at `data/mods/<package>.zip`.
 
 Mods are not enabled automatically. Put personal settings and enabled mods in
 `data/user.cfg`, which is loaded after `data/orion2re.cfg`. For example, add

@@ -115,6 +115,15 @@ if(EXISTS "${ORION2RE_LOCAL_CONFIG}")
     include("${ORION2RE_LOCAL_CONFIG}")
 endif()
 
+# macOS builds never write into the player's installed game. The normal variable
+# shadows the cache value for every later use; the cache entry is left unchanged.
+if(APPLE)
+    if(ORION2RE_GAME_DIR)
+        message(STATUS "ORION2RE_GAME_DIR is ignored on macOS: builds never copy into a game folder")
+    endif()
+    set(ORION2RE_GAME_DIR "")
+endif()
+
 option(ORION2RE_BUILD_GAME "Build the SDL game executable" ON)
 option(ORION2RE_BUILD_TESTS "Build tests" OFF)
 # Only the game executable has Objective-C++ code; tests and other platforms never compile it.
