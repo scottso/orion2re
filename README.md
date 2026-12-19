@@ -210,9 +210,12 @@ For other platforms, replace the preset in both the configure and build commands
 Use a game directory appropriate for that platform, such as
 `-DORION2RE_GAME_DIR="C:/Games/Master of Orion II"` on Windows. On macOS,
 `ORION2RE_GAME_DIR` is ignored: builds never copy anything into a game folder.
-Launch `orion2re.exe` on Windows, or `Orion2 Redone.app` from the build folder on
-macOS, after a release build. macOS debug builds use the `orion2re` executable
-directly.
+Launch `orion2re.exe` on Windows after a release build. On macOS, the
+`Orion2 Redone.app` in the build folder cannot find the original game files. Build
+the `orion2re-standalone-app` target and open the app it creates under `standalone/`
+in the build folder, or start the `orion2re` executable with
+`-game-dir "/path/to/game files"`. macOS debug builds use the `orion2re`
+executable directly.
 
 For additional profiles, including sanitizer and router-only builds, see
 [`CMakePresets.json`](CMakePresets.json). The `linux-router` preset builds only
@@ -227,7 +230,8 @@ When enabled, messages go to SDL's usual platform output and to
 launch the macOS `.app` with `open -n "Orion2 Redone.app" --args -log`, look in
 the bundle's `Contents/Resources/logs/` instead. With Linux XDG paths enabled,
 the file is under `$XDG_STATE_HOME/orion2re/logs/` (by default,
-`~/.local/state/orion2re/logs/`). The log is flushed after every message, so it
+`~/.local/state/orion2re/logs/`). The standalone macOS app writes its log to
+`~/Library/Logs/orion2re/logs/`. The log is flushed after every message, so it
 can show what happened just before a crash.
 
 #### Debugging a crash without ASan
@@ -273,7 +277,7 @@ but it does not include a crash backtrace.
 #### Runtime data and mods
 
 Normal game builds package `data/base/` as `data/base.zip` and each supported mod
-under `data/mods/` as a ZIP, then copy them into `ORION2RE_GAME_DIR` when it is set (never on macOS).
+under `data/mods/` as a ZIP, then copy them into `ORION2RE_GAME_DIR` when it is set. macOS builds never copy there.
 Without that option, the executable and packaged data stay in the build directory,
 such as `out/build/Linux/linux-release/`.
 
