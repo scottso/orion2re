@@ -1,6 +1,7 @@
 """Tests for tools/release_plan.py: numbering, detection and the merge. No network."""
 
 import importlib.util
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -82,25 +83,31 @@ def job(kind, sha, conclusion=None):
     return {"name": f"{kind} {sha}", "conclusion": conclusion}
 
 
+def rjob(step, tag, tag_sha, conclusion=None, app=None):
+    name = f"{step} upstream release {tag} {tag_sha}" + (f" {app}" if app else "")
+    return {"name": name, "conclusion": conclusion}
+
+
 class History(unittest.TestCase):
     def test_pending_waiting_and_blocked(self):
         runs = [
-            {"id": 1, "status": "waiting", "jobs": [job("Approve main build", A)]},
-            {"id": 2, "status": "in_progress", "jobs": [job("Approve main build", B, "success"), job("Build main", B)]},
-            {"id": 3, "status": "completed", "jobs": [job("Approve main build", C, "failure")]},
-            {"id": 4, "status": "completed", "jobs": [job("Approve main build", D, "success"), job("Build main", D, "failure")]},
+            {"id": 1, "status": "waiting", "jobs": [job("Approve main", A)]},
+            {"id": 2, "status": "in_progress", "jobs": [job("Approve main", B, "success"), job("Build main", B)]},
+            {"id": 3, "status": "completed", "jobs": [job("Approve main", C, "failure")]},
+            {"id": 4, "status": "completed", "jobs": [job("Approve main", D, "success"), job("Build main", D, "failure")]},
             {"id": 5, "status": "completed", "jobs": [{"name": "Dry run build main " + A, "conclusion": "failure"}]},
             {"id": 6, "status": "completed", "jobs": [{"name": "Approve main build ${{ x }}", "conclusion": "skipped"}]},
         ]
         states = plan.run_states(runs)
-        self.assertEqual(states[A], {"state": "pending", "waiting": [1]})
-        self.assertEqual(states[B], {"state": "pending", "waiting": []})
-        self.assertEqual(states[C]["state"], "blocked")
-        self.assertEqual(states[D]["state"], "blocked")
-        self.assertEqual(set(states), {A, B, C, D})
+        self.assertEqual((states[("main", A)]["state"], states[("main", A)]["waiting"]), ("pending", [1]))
+        self.assertEqual(states[("main", B)]["state"], "pending")
+        self.assertEqual(states[("main", B)]["waiting"], [])
+        self.assertEqual(states[("main", C)]["state"], "blocked")
+        self.assertEqual(states[("main", D)]["state"], "blocked")
+        self.assertEqual(set(states), {("main", s) for s in (A, B, C, D)})
 
     def test_own_run_is_ignored(self):
-        runs = [{"id": 7, "status": "in_progress", "jobs": [job("Approve main build", A)]}]
+        runs = [{"id": 7, "status": "in_progress", "jobs": [job("Approve main", A)]}]
         self.assertEqual(plan.run_states(runs, exclude_run_id=7), {})
 
 
@@ -131,27 +138,27 @@ class Decide(unittest.TestCase):
         self.assertTrue(decide(main=C, builds=[build0], release_commit="0" * 40, chain=("0" * 40, A, B, C))["todo"])
 
     def test_a_failed_commit_is_not_retried_by_the_schedule(self):
-        states = {C: {"state": "blocked", "waiting": []}}
+        states = {("main", C): {"state": "blocked", "waiting": []}}
         self.assertFalse(decide(main=C, builds=[self.BUILD0], states=states)["todo"])
         self.assertTrue(decide(main=C, builds=[self.BUILD0], states=states, event="workflow_dispatch")["todo"])
 
     def test_a_newer_commit_after_a_failure_builds(self):
-        states = {B: {"state": "blocked", "waiting": []}}
+        states = {("main", B): {"state": "blocked", "waiting": []}}
         self.assertTrue(decide(main=C, builds=[], states=states, release_commit=A)["todo"])
 
     def test_a_waiting_run_for_the_same_commit_is_not_duplicated(self):
-        states = {C: {"state": "pending", "waiting": [9]}}
+        states = {("main", C): {"state": "pending", "waiting": [9]}}
         for event in ("schedule", "workflow_dispatch"):
             self.assertFalse(decide(event=event, main=C, states=states, release_commit=A)["todo"])
 
     def test_a_newer_commit_replaces_only_waiting_runs(self):
-        states = {B: {"state": "pending", "waiting": [9]}, A: {"state": "pending", "waiting": []}}
+        states = {("main", B): {"state": "pending", "waiting": [9]}, ("main", A): {"state": "pending", "waiting": []}}
         result = decide(main=C, states=states, release_commit="0" * 40, chain=("0" * 40, A, B, C))
         self.assertTrue(result["todo"])
         self.assertEqual(result["cancel"], [9])
 
     def test_dry_run_cancels_nothing(self):
-        states = {B: {"state": "pending", "waiting": [9]}}
+        states = {("main", B): {"state": "pending", "waiting": [9]}}
         result = decide(event="workflow_dispatch", dry=True, main=C, states=states, release_commit=A)
         self.assertEqual(result["cancel"], [])
 
@@ -358,6 +365,254 @@ class Merge(unittest.TestCase):
         self.g("checkout", "-q", "app")
         head = self.g("rev-parse", "HEAD")
         self.assertEqual(self.merge(head.replace(head[0], "f" if head[0] != "f" else "e", 1), head), 1)
+
+class JobNames(unittest.TestCase):
+    def test_tracked_names_round_trip(self):
+        names = plan.job_names("main", False, A, APP)
+        self.assertEqual(names["prepare"], f"Prepare main {A} {APP}")
+        runs = [{"id": 1, "status": "waiting", "jobs": [{"name": n, "conclusion": None} for n in names.values()]}]
+        self.assertEqual(set(plan.run_states(runs)), {("main", A)})
+        rel = plan.job_names("release", False, B, APP, tag="v2.0.4", scheduled_release=True)
+        self.assertEqual(rel["approve"], f"Approve upstream release v2.0.4 {B}")
+        runs = [{"id": 1, "status": "waiting", "jobs": [{"name": n, "conclusion": None} for n in rel.values()]}]
+        self.assertEqual(set(plan.run_states(runs)), {("release", "v2.0.4", B)})
+
+    def test_dry_runs_and_manual_release_builds_are_not_tracked(self):
+        for names in (plan.job_names("main", True, A, APP), plan.job_names("release", False, B, APP, version="2.0.3")):
+            runs = [{"id": 1, "status": "completed", "jobs": [{"name": n, "conclusion": "failure"} for n in names.values()]}]
+            self.assertEqual(plan.run_states(runs), {})
+
+    def test_names_of_the_first_version_of_the_workflow_still_count(self):
+        runs = [{"id": 1, "status": "waiting", "jobs": [{"name": f"Approve main build {A}", "conclusion": None}]}]
+        self.assertEqual(plan.run_states(runs)[("main", A)]["waiting"], [1])
+
+    def test_reusable_workflow_prefix_is_accepted(self):
+        runs = [{"id": 1, "status": "waiting", "jobs": [{"name": f"lane / Approve main {A}", "conclusion": None}]}]
+        self.assertEqual(plan.run_states(runs)[("main", A)]["waiting"], [1])
+
+
+class ReleaseRequests(unittest.TestCase):
+    STABLE = ("2.0.4", "v2.0.4")
+
+    def decide(self, tags=("v2.0.3-mac",), states=None, app=APP, stable=STABLE, tag_sha=B):
+        return plan.decide_release(stable, list(tags), tag_sha, app, states or {})
+
+    def test_new_release_is_requested(self):
+        result = self.decide()
+        self.assertTrue(result["todo"])
+
+    def test_existing_or_older_release_builds_are_never_backfilled(self):
+        self.assertFalse(self.decide(tags=("v2.0.4-mac",))["todo"])
+        self.assertFalse(self.decide(tags=("v2.0.5-mac",))["todo"])
+        self.assertFalse(self.decide(tags=("v2.0.4-mac", "v2.0.3-mac"))["todo"])
+
+    def test_main_tags_and_other_tags_do_not_count_as_release_builds(self):
+        self.assertTrue(self.decide(tags=("v2.0.3-mac", "v2.0.9-main.3", "v2.0.4", "junk"))["todo"])
+
+    def test_first_release_ever(self):
+        self.assertTrue(self.decide(tags=())["todo"])
+
+    def test_pending_and_blocked_requests_are_not_repeated(self):
+        key = ("release", "v2.0.4", B)
+        self.assertFalse(self.decide(states={key: {"state": "pending", "waiting": [3], "prepare_failed": set()}})["todo"])
+        self.assertFalse(self.decide(states={key: {"state": "blocked", "waiting": [], "prepare_failed": set()}})["todo"])
+
+    def test_a_conflict_blocks_only_the_same_mac_app_commit(self):
+        key = ("release", "v2.0.4", B)
+        states = {key: {"state": "ok", "waiting": [], "prepare_failed": {APP}}}
+        self.assertFalse(self.decide(states=states, app=APP)["todo"])
+        self.assertTrue(self.decide(states=states, app=APP2)["todo"])
+
+    def test_a_different_tag_commit_is_a_new_request(self):
+        key = ("release", "v2.0.4", C)
+        states = {key: {"state": "blocked", "waiting": [], "prepare_failed": set()}}
+        self.assertTrue(self.decide(states=states, tag_sha=B)["todo"])
+
+    def test_waiting_requests_are_replaced_but_only_of_the_same_kind(self):
+        states = {("release", "v2.0.3", A): {"state": "pending", "waiting": [4], "prepare_failed": set()},
+                  ("release", "v2.0.3", C): {"state": "pending", "waiting": [], "prepare_failed": set()},
+                  ("main", D): {"state": "pending", "waiting": [5], "prepare_failed": set()}}
+        self.assertEqual(self.decide(states=states)["cancel"], [4])
+        # And a main request never cancels a release request.
+        result = decide(main=B, states={("release", "v2.0.4", A): {"state": "pending", "waiting": [4], "prepare_failed": set()}},
+                        release_commit="0" * 40, chain=("0" * 40, A, B))
+        self.assertEqual(result["cancel"], [])
+
+    def test_main_conflict_blocks_only_the_same_mac_app_commit(self):
+        states = {("main", B): {"state": "ok", "waiting": [], "prepare_failed": {APP}}}
+        self.assertFalse(decide(main=B, states=states, release_commit="0" * 40, chain=("0" * 40, A, B))["todo"])
+        self.assertTrue(decide(main=B, states=states, app=APP2, release_commit="0" * 40, chain=("0" * 40, A, B))["todo"])
+        self.assertTrue(decide(main=B, states=states, event="workflow_dispatch", release_commit="0" * 40,
+                               chain=("0" * 40, A, B))["todo"])
+
+    def test_main_equal_to_the_new_release_commit_is_not_requested(self):
+        # Upstream main is the release commit: only the release is asked for.
+        self.assertFalse(decide(main=B, release_commit=B, chain=(A, B))["todo"])
+
+    def test_numbering_restarts_after_a_new_release(self):
+        self.assertEqual(plan.next_main_number("2.0.4", ["v2.0.3-main.5", "v2.0.4-mac"]), 0)
+
+
+class Derive(unittest.TestCase):
+    """Deriving an upstream release plus our app code, in throwaway repositories.
+
+    History: base commit, then R (the release), then M (later upstream main). mac-app contains M, or
+    only R, or (equal case) the release is M itself.
+    """
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name) / "repo"
+        self.dir.mkdir()
+        self.env = {**os.environ, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull,
+                    "GIT_AUTHOR_NAME": "You", "GIT_AUTHOR_EMAIL": "you@example.com",
+                    "GIT_COMMITTER_NAME": "You", "GIT_COMMITTER_EMAIL": "you@example.com"}
+        self.g("init", "-q", "-b", "main")
+        self.commit({"VERSION": "1.0.0\n", "src.txt": "one\ntwo\nthree\n", ".github/workflows/ci.yml": "ci 0\n"}, "base")
+        self.commit({"VERSION": "1.0.1\n", "r.txt": "release\n", ".github/workflows/ci.yml": "ci 1\n"}, "release")
+        self.release = self.g("rev-parse", "HEAD")
+        self.commit({"VERSION": "1.0.2\n", "m.txt": "newer upstream\n", ".github/workflows/ci.yml": "ci 2\n"}, "main")
+        self.main = self.g("rev-parse", "HEAD")
+        self.g("update-ref", "refs/upstream/main", self.main)
+
+    def g(self, *args):
+        return git(self.dir, *args, env=self.env)
+
+    def commit(self, files, message):
+        for name, text in files.items():
+            path = self.dir / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+        self.g("add", "-A")
+        self.g("commit", "-q", "-m", message)
+
+    def app_on(self, parent, **extra):
+        """A mac-app commit on top of parent (a detached checkout)."""
+        self.g("checkout", "-q", "--detach", parent)
+        files = {"app.txt": "app\n", ".github/workflows/ci.yml": "our ci\n",
+                 ".github/workflows/release-macos-app.yml": "our release workflow\n"}
+        files.update(extra)
+        self.commit(files, "app")
+        return self.g("rev-parse", "HEAD")
+
+    def derive(self, app, tag_sha, version):
+        previous = os.getcwd()
+        os.chdir(self.dir)
+        self.addCleanup(os.chdir, previous)
+        real = plan.git
+
+        def fake(*args, check=True):
+            if args[:1] == ("fetch",):
+                return subprocess.CompletedProcess(args, 0, "", "")
+            if args == ("rev-parse", "FETCH_HEAD"):
+                return subprocess.CompletedProcess(args, 0, tag_sha + "\n", "")
+            return real(*args, check=check)
+
+        with mock.patch.object(plan, "git", fake), mock.patch.dict(os.environ, self.env):
+            return plan.main(["derive", "--app-sha", app, "--tag-sha", tag_sha, "--version", version,
+                              "--date", "1700000000"])
+
+    def check_result(self, commit, tag_sha, expected_files, version):
+        self.assertEqual(self.g("rev-list", "--parents", "-n", "1", commit).split()[1:], [tag_sha])
+        self.assertEqual(self.g("rev-parse", f"{commit}:.github/workflows"), self.g("rev-parse", f"{tag_sha}:.github/workflows"))
+        self.assertEqual(self.g("show", f"{commit}:VERSION"), version)
+        self.assertEqual(sorted(self.g("ls-tree", "-r", "--name-only", commit).split()), sorted(expected_files))
+        self.assertEqual(self.g("log", "-1", "--format=%an <%ae>|%cn|%ad", "--date=unix", commit),
+                         f"{plan.BOT_NAME} <{plan.BOT_EMAIL}>|{plan.BOT_NAME}|1700000000")
+
+    def test_release_older_than_the_upstream_commit_in_mac_app(self):
+        app = self.app_on(self.main)
+        self.assertEqual(self.derive(app, self.release, "1.0.1"), 0)
+        commit = self.g("rev-parse", "refs/heads/prepared")
+        # No upstream code newer than the release: m.txt is gone, VERSION and workflows are the release's.
+        self.check_result(commit, self.release, [".github/workflows/ci.yml", "VERSION", "app.txt", "r.txt", "src.txt"], "1.0.1")
+        self.assertEqual(self.g("show", f"{commit}:.github/workflows/ci.yml"), "ci 1")
+
+    def test_release_equal_to_the_upstream_commit_in_mac_app(self):
+        app = self.app_on(self.main)
+        self.assertEqual(self.derive(app, self.main, "1.0.2"), 0)
+        commit = self.g("rev-parse", "refs/heads/prepared")
+        self.check_result(commit, self.main, [".github/workflows/ci.yml", "VERSION", "app.txt", "m.txt", "r.txt", "src.txt"], "1.0.2")
+        # Only the workflow folder differs from mac-app.
+        self.assertEqual(self.g("diff", "--name-only", app, commit).split(),
+                         [".github/workflows/ci.yml", ".github/workflows/release-macos-app.yml"])
+
+    def test_release_newer_than_the_upstream_commit_in_mac_app(self):
+        app = self.app_on(self.release)
+        self.assertEqual(self.derive(app, self.main, "1.0.2"), 0)
+        commit = self.g("rev-parse", "refs/heads/prepared")
+        self.check_result(commit, self.main, [".github/workflows/ci.yml", "VERSION", "app.txt", "m.txt", "r.txt", "src.txt"], "1.0.2")
+
+    def test_our_changes_to_shared_files_are_kept(self):
+        app = self.app_on(self.main, **{"src.txt": "one\ntwo\nthree\nours\n"})
+        self.assertEqual(self.derive(app, self.release, "1.0.1"), 0)
+        self.assertEqual(self.g("show", "refs/heads/prepared:src.txt"), "one\ntwo\nthree\nours")
+
+    def test_a_conflict_outside_the_workflows_stops_and_names_the_files(self):
+        # mac-app edits a file the release lacks (upstream added it later).
+        app = self.app_on(self.main, **{"m.txt": "ours\n"})
+        out = io.StringIO()
+        with mock.patch("sys.stderr", out):
+            self.assertEqual(self.derive(app, self.release, "1.0.1"), 1)
+        self.assertIn("m.txt", out.getvalue())
+        self.assertNotIn("refs/heads/prepared", self.g("for-each-ref", "refs/heads/prepared"))
+
+    def test_a_conflict_only_in_workflow_files_is_resolved_to_the_release(self):
+        # ci.yml differs on both sides (the release and mac-app); the release's workflows win.
+        app = self.app_on(self.main)
+        self.assertEqual(self.derive(app, self.release, "1.0.1"), 0)
+        self.assertEqual(self.g("show", "refs/heads/prepared:.github/workflows/ci.yml"), "ci 1")
+        self.assertEqual(self.g("ls-tree", "-r", "--name-only", "refs/heads/prepared", ".github/workflows").split(),
+                         [".github/workflows/ci.yml"])
+
+    def test_wrong_version_is_refused(self):
+        app = self.app_on(self.main)
+        self.assertEqual(self.derive(app, self.release, "1.0.9"), 1)
+
+    def test_verify_derived_rejects_a_tampered_commit(self):
+        app = self.app_on(self.main)
+        self.assertEqual(self.derive(app, self.release, "1.0.1"), 0)
+        good = self.g("rev-parse", "refs/heads/prepared")
+        os.chdir(self.dir)
+        self.addCleanup(os.chdir, os.getcwd())
+        plan.verify_derived(good, self.release, "1.0.1")
+        # A commit that changes a workflow file, or has another parent, or another VERSION.
+        tree = self.g("rev-parse", f"{good}^{{tree}}")
+        bad_parent = self.g("commit-tree", tree, "-p", self.main, "-m", "x")
+        with self.assertRaises(plan.PlanError):
+            plan.verify_derived(bad_parent, self.release, "1.0.1")
+        with self.assertRaises(plan.PlanError):
+            plan.verify_derived(good, self.release, "1.0.2")
+        self.g("checkout", "-q", "--detach", good)
+        self.commit({".github/workflows/ci.yml": "tampered\n"}, "tamper")
+        with self.assertRaises(plan.PlanError):
+            plan.verify_derived(self.g("rev-parse", "HEAD"), self.release, "1.0.1")
+
+    def test_bundle_holds_only_the_new_commit(self):
+        app = self.app_on(self.main)
+        self.assertEqual(self.derive(app, self.release, "1.0.1"), 0)
+        path = Path(self.tmp.name) / "source.bundle"
+        self.assertEqual(plan.main(["bundle", "--output", str(path)]), 0)
+        info = git(self.dir, "bundle", "list-heads", str(path), env=self.env)
+        self.assertIn("refs/heads/prepared", info)
+        # A repository that has the release commit can take it.
+        other = Path(self.tmp.name) / "other"
+        git(Path(self.tmp.name), "clone", "-q", "--no-checkout", str(self.dir), str(other), env=self.env)
+        git(other, "fetch", "-q", str(path), "refs/heads/prepared:refs/heads/got", env=self.env)
+        self.assertEqual(git(other, "rev-parse", "got^{tree}", env=self.env), self.g("rev-parse", "prepared^{tree}"))
+
+    def test_tag_positions(self):
+        self._cd()
+        self.assertEqual(plan.tag_position(self.release, self.main), "older")
+        self.assertEqual(plan.tag_position(self.main, self.main), "equal")
+        self.assertEqual(plan.tag_position(self.main, self.release), "newer")
+
+    def _cd(self):
+        previous = os.getcwd()
+        os.chdir(self.dir)
+        self.addCleanup(os.chdir, previous)
+        return True
 
 
 if __name__ == "__main__":
