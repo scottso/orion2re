@@ -347,7 +347,8 @@ jobs:
   sign:
     name: ${{ needs.plan.outputs.name_sign }}
     needs: [plan, build]
-    if: ${{ needs.build.result == 'success' && needs.plan.outputs.dry_run != 'true' }}
+    # Without !cancelled(), GitHub skips this job whenever the approval or prepare job was skipped.
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.plan.outputs.dry_run != 'true' }}
     runs-on: macos-15
     timeout-minutes: 60
     environment: signing
@@ -543,3 +544,21 @@ jobs:
           pushed=true
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag "${flags[@]}" \
             --title "$title" --notes-file notes.md "dist/$name" "dist/$name.sha256"
+
+  # A real run that built something but did not publish it must not look like a success.
+  finished:
+    name: Check that the release was published
+    needs: [plan, prepare, gate, build, sign, publish]
+    if: ${{ !cancelled() && needs.plan.outputs.todo == 'true' && needs.plan.outputs.dry_run != 'true' && needs.build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require a published release
+        env:
+          PUBLISH_RESULT: ${{ needs.publish.result }}
+        run: |
+          if [[ "$PUBLISH_RESULT" != success ]]; then
+            echo "The release was not published (publish job: $PUBLISH_RESULT)" >&2
+            exit 1
+          fi
