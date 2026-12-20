@@ -163,6 +163,53 @@ class Decide(unittest.TestCase):
         self.assertTrue(decide(event="workflow_dispatch", dry=True, app=APP, **args)["todo"])
 
 
+def ci_run(sha=A, status="completed", conclusion="success", created="2026-12-01T10:00:00Z", run_id=1,
+           event="push", path=".github/workflows/ci.yml"):
+    return {"id": run_id, "head_sha": sha, "status": status, "conclusion": conclusion, "created_at": created,
+            "event": event, "path": path, "html_url": f"https://example.invalid/runs/{run_id}"}
+
+
+class ReleaseCi(unittest.TestCase):
+    def state(self, *runs, sha=A):
+        return plan.release_ci_status(list(runs), sha)[0]
+
+    def test_success(self):
+        self.assertEqual(self.state(ci_run()), "success")
+
+    def test_failure_and_cancelled(self):
+        self.assertEqual(self.state(ci_run(conclusion="failure")), "failure")
+        self.assertEqual(self.state(ci_run(conclusion="cancelled")), "failure")
+
+    def test_in_progress_and_queued(self):
+        self.assertEqual(self.state(ci_run(status="in_progress", conclusion=None)), "running")
+        self.assertEqual(self.state(ci_run(status="queued", conclusion=None)), "running")
+
+    def test_missing(self):
+        self.assertEqual(self.state(), "missing")
+
+    def test_success_on_a_different_commit_does_not_count(self):
+        self.assertEqual(self.state(ci_run(sha=B)), "missing")
+
+    def test_other_workflows_events_and_paths_do_not_count(self):
+        self.assertEqual(self.state(ci_run(event="pull_request")), "missing")
+        self.assertEqual(self.state(ci_run(path=".github/workflows/other.yml")), "missing")
+        self.assertEqual(self.state(ci_run(path=".github/workflows/ci.yml@refs/heads/release/2.0.3")), "success")
+
+    def test_rerun_after_failure_replaces_the_result(self):
+        # A rerun updates the same run: first the API says failure, then success.
+        self.assertEqual(self.state(ci_run(conclusion="failure")), "failure")
+        self.assertEqual(self.state(ci_run(conclusion="success")), "success")
+        self.assertEqual(self.state(ci_run(status="in_progress", conclusion=None)), "running")
+
+    def test_the_newest_run_for_the_commit_decides(self):
+        old_fail = ci_run(conclusion="failure", created="2026-12-01T10:00:00Z", run_id=1)
+        new_ok = ci_run(created="2026-12-02T10:00:00Z", run_id=2)
+        self.assertEqual(self.state(old_fail, new_ok), "success")
+        old_ok = ci_run(created="2026-12-01T10:00:00Z", run_id=1)
+        new_running = ci_run(status="in_progress", conclusion=None, created="2026-12-02T10:00:00Z", run_id=2)
+        self.assertEqual(self.state(old_ok, new_running), "running")
+
+
 class Environment(unittest.TestCase):
     GOOD = {"protection_rules": [{"type": "required_reviewers", "reviewers": [{"type": "User"}]}],
             "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}}

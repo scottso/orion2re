@@ -3,7 +3,8 @@ name: Release standalone macOS app
 # Builds the standalone Apple Silicon app as a signed, notarized disk image. Two kinds of build:
 #
 #  release  Started by hand. Upstream's stable release X.Y.Z plus our app code, taken from the branch
-#           release/X.Y.Z. Published as v<X.Y.Z>-mac, marked Latest. No approval step.
+#           release/X.Y.Z. Published as v<X.Y.Z>-mac, marked Latest. No approval step. The full tests are
+#           not repeated: a real run requires CI to have passed for a push of that exact commit.
 #  main     Checked once a day, and startable by hand. The newest upstream main merged into mac-app.
 #           Only runs when upstream main has a commit that no published main build has. Waits for the
 #           approval of the environment main-release BEFORE anything is built, signed or published.
@@ -241,12 +242,15 @@ jobs:
         working-directory: src
         run: python3 -m unittest discover -s tests/build_tools -v
       # The full test suite, as ci.yml runs it. A failure stops the run before anything is signed.
+      # Release builds skip it: the plan job already required CI to pass for the pushed release branch.
       - name: Configure and build the test preset
+        if: ${{ env.KIND == 'main' }}
         working-directory: src
         run: |
           cmake --preset osx-debug-asan-tests
           cmake --build --preset osx-debug-asan-tests --parallel -- -k 0
       - name: Run the tests
+        if: ${{ env.KIND == 'main' }}
         working-directory: src
         run: ctest --preset osx-debug-asan-tests --no-tests=error
       - name: Configure macOS Release

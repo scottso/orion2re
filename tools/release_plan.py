@@ -156,6 +156,30 @@ def decide_main(event, dry_run, upstream_main, app_sha, builds, states, is_ances
     return {"todo": todo, "reason": reason, "cancel": cancel}
 
 
+CI_WORKFLOW_FILE = "ci.yml"
+CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
+
+
+def release_ci_status(runs, sha):
+    """The state of the CI workflow for a push of exactly this commit: (state, message).
+
+    runs: workflow runs as the API lists them. Only runs of the workflow file ci.yml (by path, not by
+    display name) for a push with this head commit count. The newest such run decides, and a rerun of
+    a failed run replaces its result. state: "success", "failure", "running" or "missing".
+    """
+    mine = [r for r in runs if r.get("event") == "push" and r.get("head_sha") == sha
+            and str(r.get("path", "")).split("@")[0] == CI_WORKFLOW_PATH]
+    if not mine:
+        return "missing", f"No CI run of {CI_WORKFLOW_PATH} for a push of {sha[:10]}. Push the release branch and wait for CI."
+    run = max(mine, key=lambda r: (r.get("created_at", ""), r.get("id", 0)))
+    url = run.get("html_url", "")
+    if run.get("status") != "completed":
+        return "running", f"CI for {sha[:10]} is still {run.get('status')}: {url}"
+    if run.get("conclusion") != "success":
+        return "failure", f"CI for {sha[:10]} finished as {run.get('conclusion')}: {url}"
+    return "success", f"CI passed for {sha[:10]}: {url}"
+
+
 def environment_problems(environment, policies):
     """Why the approval environment cannot be trusted to hold a run. environment: the REST
     answer (None when it does not exist), policies: its deployment branch names."""
@@ -327,12 +351,17 @@ def plan_release(args, upstream_url):
     file_version = git("show", f"{source}:VERSION").stdout.strip()
     if file_version != version:
         raise PlanError(f"VERSION on {branch} is {file_version}, expected {version}")
+    ci_runs = gh_json(f"repos/{args.repo}/actions/workflows/{CI_WORKFLOW_FILE}/runs"
+                      f"?head_sha={source}&event=push&per_page=30").get("workflow_runs", [])
+    ci_state, ci_message = release_ci_status(ci_runs, source)
+    if ci_state != "success" and not args.dry_run:
+        raise PlanError(f"The tests of {branch} have not passed. {ci_message}")
     for name, value in (("kind", "release"), ("todo", "true"), ("version", version), ("tag", tag),
                         ("source_sha", source), ("upstream_sha", upstream_commit), ("gate", "false"),
                         ("cancel", "")):
         write_output(name, value)
     write_summary(f"### Release build {tag}\n\nSource: `{branch}` at `{source}`, which contains upstream v{version} "
-                  f"at `{upstream_commit}`.")
+                  f"at `{upstream_commit}`.\n\nCI ({ci_state}): {ci_message}")
 
 
 def plan_main(args, upstream_url):

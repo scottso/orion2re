@@ -86,7 +86,7 @@ The app is created as `Orion2 Redone.app` in the `standalone/` folder inside the
 
 Maintainers build, sign, notarize, and publish the app as a disk image with the **Release standalone macOS app** workflow. It always runs on the `mac-app` branch, which must stay the repository's default branch because scheduled runs only start from the default branch. There are two kinds of build.
 
-**Release builds** follow upstream's stable releases. Version 2.0.3, for example, is exactly upstream's 2.0.3 plus the standalone app code, published as `v2.0.3-mac` and marked Latest. Start one by hand from the Actions tab: set `kind` to `release` and `version` to `2.0.3`. It takes its source from the branch `release/2.0.3` and needs no approval. The run stops if the tag or release already exists, if upstream has no stable release `v2.0.3`, or if the branch does not contain upstream's tag.
+**Release builds** follow upstream's stable releases. Version 2.0.3, for example, is exactly upstream's 2.0.3 plus the standalone app code, published as `v2.0.3-mac` and marked Latest. Start one by hand from the Actions tab: set `kind` to `release` and `version` to `2.0.3`. It takes its source from the branch `release/2.0.3` and needs no approval. Push the branch first and wait for the **CI and packages** workflow (`ci.yml`) to pass for that exact commit; a real release run stops if CI is missing, still running, or failed (a dry run only reports it). The run stops if the tag or release already exists, if upstream has no stable release `v2.0.3`, or if the branch does not contain upstream's tag.
 
 To prepare the branch for a new upstream release `X.Y.Z`, start from upstream's tag and apply the app code:
 
@@ -109,7 +109,7 @@ The merge is made in the workflow as a commit by `github-actions[bot]` and is pu
 
 A dry run (`dry_run`, on by default for manual starts) builds the app and an ad-hoc disk image, uploads the image as a workflow artifact, and publishes nothing. It uses no secrets and needs no approval.
 
-Both kinds run the packaging and build-tool tests and the full ASan test suite before anything is signed. A failing test or merge stops the run, and nothing is published.
+Both kinds run the packaging and build-tool tests before anything is signed. Main builds also run the full ASan test suite, because the merge has not been through CI. Release builds do not repeat it, since CI already ran it on the pushed release branch. A failing test or merge stops the run, and nothing is published.
 
 Set up in the repository settings, once:
 
