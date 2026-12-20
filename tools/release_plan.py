@@ -1,0 +1,538 @@
+#!/usr/bin/env python3
+"""Plan and describe the standalone macOS app releases.
+
+Two kinds of build exist (see docs/content/manual/overview/file-locations.md):
+
+* release: upstream's stable release X.Y.Z plus our app code, from the branch
+  release/X.Y.Z. Tag v<X.Y.Z>-mac.
+* main: the newest upstream main merged into mac-app. Tag
+  v<latest stable upstream release>-main.<N>, published as a pre-release.
+
+The decisions are plain functions so tests/packaging/test_release_plan.py can
+run them without a network. Only the `plan`, `next-number`, `merge` and
+`verify-merge` commands talk to GitHub or git.
+"""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+SEMVER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
+RELEASE_TAG = re.compile(rf"^v({SEMVER})-mac\Z")
+MAIN_TAG = re.compile(rf"^v({SEMVER})-main\.(0|[1-9][0-9]*)\Z")
+UPSTREAM_TAG = re.compile(rf"^v({SEMVER})\Z")
+SHA = re.compile(r"^[0-9a-f]{40}\Z")
+MARKER = re.compile(r"<!-- orion2re-main-build upstream=([0-9a-f]{40}) app=([0-9a-f]{40}) -->")
+MAIN_JOB = re.compile(r"^(Approve main build|Build main|Sign main|Publish main) ([0-9a-f]{40})\Z")
+ENVIRONMENT = "main-release"
+BRANCH = "mac-app"
+BOT_NAME = "github-actions[bot]"
+BOT_EMAIL = "41898282+github-actions[bot]@users.noreply.github.com"
+WORKFLOW_DIR = ".github/workflows"
+
+
+class PlanError(Exception):
+    """A problem the run must stop on, with a message for the person reading the log."""
+
+
+def version_key(version):
+    return tuple(int(part) for part in version.split("."))
+
+
+def parse_tag(tag):
+    """('release', version), ('main', version, number) or None."""
+    match = RELEASE_TAG.match(tag)
+    if match:
+        return ("release", match.group(1))
+    match = MAIN_TAG.match(tag)
+    if match:
+        return ("main", match.group(1), int(match.group(2)))
+    return None
+
+
+def latest_stable(upstream_releases):
+    """Highest published stable upstream release as (version, tag); drafts, pre-releases and odd tags are ignored."""
+    best = None
+    for release in upstream_releases:
+        if release.get("draft") or release.get("prerelease"):
+            continue
+        tag = release.get("tag_name", "")
+        match = UPSTREAM_TAG.match(tag)
+        if match and (best is None or version_key(match.group(1)) > version_key(best[0])):
+            best = (match.group(1), tag)
+    return best
+
+
+def next_main_number(base, tags):
+    """0 for the first build of a base version, otherwise one more than any tag ever used."""
+    used = [parsed[2] for parsed in map(parse_tag, tags) if parsed and parsed[0] == "main" and parsed[1] == base]
+    return max(used) + 1 if used else 0
+
+
+def release_is_latest(version, tags):
+    """A release build is marked Latest unless a newer version already has a release build."""
+    return not any(parsed and parsed[0] == "release" and version_key(parsed[1]) > version_key(version)
+                   for parsed in map(parse_tag, tags))
+
+
+def marker(upstream, app):
+    return f"<!-- orion2re-main-build upstream={upstream} app={app} -->"
+
+
+def main_builds(releases):
+    """Published main builds, oldest first: dicts with tag, base, number, upstream, app."""
+    builds = []
+    for release in releases:
+        if release.get("draft"):
+            continue
+        parsed = parse_tag(release.get("tag_name", ""))
+        found = MARKER.search(release.get("body") or "")
+        if parsed and parsed[0] == "main" and found:
+            builds.append({"tag": release["tag_name"], "base": parsed[1], "number": parsed[2],
+                           "upstream": found.group(1), "app": found.group(2)})
+    return sorted(builds, key=lambda b: (version_key(b["base"]), b["number"]))
+
+
+def run_states(runs, exclude_run_id=None):
+    """What earlier runs of the workflow did with each upstream commit.
+
+    runs: dicts with id, status, jobs [{name, conclusion}]. Only real main builds
+    count: their jobs are named "<step> main <40-hex upstream sha>" (dry runs use
+    other names). Returns {sha: {"state": "pending" | "blocked" | "ok", "waiting": [run ids]}}.
+    A pending run is not finished; one with status "waiting" is still at the
+    approval gate, so nothing has been built or signed. Blocked: a job failed, was
+    cancelled or timed out, which includes an approval that was rejected or expired.
+    """
+    states = {}
+    for run in runs:
+        if run.get("id") == exclude_run_id:
+            continue
+        jobs = [(MAIN_JOB.match(j.get("name", "")), j) for j in run.get("jobs", [])]
+        jobs = [(m.group(2), j) for m, j in jobs if m]
+        for sha in {sha for sha, _ in jobs}:
+            entry = states.setdefault(sha, {"state": "ok", "waiting": []})
+            if run.get("status") != "completed":
+                entry["state"] = "pending"
+                if run.get("status") == "waiting":
+                    entry["waiting"].append(run["id"])
+            elif entry["state"] != "pending" and any(
+                    j.get("conclusion") in ("failure", "cancelled", "timed_out") for s, j in jobs if s == sha):
+                entry["state"] = "blocked"
+    return states
+
+
+def decide_main(event, dry_run, upstream_main, app_sha, builds, states, is_ancestor, release_commit):
+    """Whether a main build is due: {"todo": bool, "reason": str, "cancel": [run ids]}.
+
+    is_ancestor(a, b): a is b or an ancestor of b (commits in the local clone).
+    """
+    manual = event == "workflow_dispatch"
+    state = states.get(upstream_main, {}).get("state")
+    if state == "pending":
+        return {"todo": False, "cancel": [], "reason": "A run for this upstream commit is already waiting or running."}
+    if is_ancestor(upstream_main, release_commit):
+        return {"todo": False, "cancel": [],
+                "reason": "Upstream main has nothing newer than the latest stable release."}
+    if not any(is_ancestor(upstream_main, build["upstream"]) for build in builds):
+        if state == "blocked" and not manual:
+            return {"todo": False, "cancel": [],
+                    "reason": "A build of this upstream commit failed or was rejected before. "
+                              "It waits for a newer upstream commit or a manual start."}
+        todo, reason = True, "Upstream main has commits that no published main build has."
+    elif manual and builds and builds[-1]["app"] != app_sha:
+        todo, reason = True, "mac-app has changed since the last main build (manual start)."
+    elif manual and dry_run:
+        todo, reason = True, "Dry run of the current state."
+    else:
+        return {"todo": False, "cancel": [],
+                "reason": "Upstream main has no commit that a published main build lacks."}
+    # A newer request replaces runs still waiting for approval; never one that has started.
+    cancel = [] if dry_run else sorted({run for sha, entry in states.items()
+                                        if sha != upstream_main for run in entry["waiting"]})
+    return {"todo": todo, "reason": reason, "cancel": cancel}
+
+
+def environment_problems(environment, policies):
+    """Why the approval environment cannot be trusted to hold a run. environment: the REST
+    answer (None when it does not exist), policies: its deployment branch names."""
+    if environment is None:
+        return [f"The environment '{ENVIRONMENT}' does not exist, and GitHub would create it without protection."]
+    problems = []
+    rules = environment.get("protection_rules") or []
+    reviewers = [r for rule in rules if rule.get("type") == "required_reviewers"
+                 for r in (rule.get("reviewers") or [])]
+    if not reviewers:
+        problems.append(f"The environment '{ENVIRONMENT}' has no required reviewer, so nothing would wait for approval.")
+    branch_policy = environment.get("deployment_branch_policy")
+    if not branch_policy or not branch_policy.get("custom_branch_policies"):
+        problems.append(f"The environment '{ENVIRONMENT}' must allow only the selected branch {BRANCH}.")
+    elif sorted(policies) != [BRANCH]:
+        problems.append(f"The deployment branches of '{ENVIRONMENT}' must be exactly {BRANCH}, not {sorted(policies)}.")
+    return problems
+
+
+def build_notes(kind, repo, upstream_repo, version, upstream_sha, app_sha, min_os, previous, source_sha,
+                app_version=None):
+    """Release notes. previous: for a main build, the upstream commit of the previous
+    main build of this version, or None for the first one (compared with the upstream release)."""
+    site = f"https://github.com/{upstream_repo}"
+    if kind == "release":
+        lines = [f"Unofficial build of Orion2 Redone {version} with changes. It is not made or endorsed by the upstream project.",
+                 "",
+                 f"- Build: upstream release v{version} plus the standalone macOS app code "
+                 f"([release/{version}](https://github.com/{repo}/tree/release/{version})).",
+                 f"- Upstream release: {site}/releases/tag/v{version}"]
+    else:
+        old = previous or f"v{version}"
+        since = "the previous main build" if previous else f"upstream release v{version}"
+        lines = ["Unofficial development build of Orion2 Redone with changes. It is not made or endorsed by the upstream project, "
+                 "and it may be unfinished.",
+                 "",
+                 f"- Build: upstream main at commit [`{upstream_sha[:10]}`]({site}/commit/{upstream_sha}), newer than "
+                 f"upstream release v{version}, merged with our standalone macOS app code "
+                 f"([mac-app `{app_sha[:10]}`](https://github.com/{repo}/commit/{app_sha})).",
+                 f"- Upstream changes since {since}: {site}/compare/{old}...{upstream_sha}"]
+        if app_version:
+            lines.append(f"- The app may show upstream's next version number ({app_version}), because upstream main "
+                         f"has already moved past v{version}.")
+    lines += ["- You need your own original Master of Orion II game files. They are not included.",
+              "- To install, open the disk image and drag Orion2 Redone to Applications.",
+              "- Apple Silicon Macs only.",
+              f"- Requires macOS {min_os} or later.",
+              "- Signed with a Developer ID and notarized by Apple.",
+              "",
+              f"Source commit (exactly what was built): https://github.com/{repo}/commit/{source_sha}",
+              "",
+              f"Upstream project (GPL source): {site}"]
+    if kind == "main":
+        lines += ["", marker(upstream_sha, app_sha)]
+    return "\n".join(lines) + "\n"
+
+
+# --- GitHub and git access -------------------------------------------------------------
+
+def run(command, env=None, check=True):
+    result = subprocess.run(command, env=env, capture_output=True, text=True)
+    if check and result.returncode != 0:
+        raise PlanError(f"{' '.join(command[:3])} failed: {(result.stderr or result.stdout).strip()}")
+    return result
+
+
+def gh_json(path, paginate=False):
+    result = run(["gh", "api", path] + (["--paginate", "--slurp"] if paginate else []))
+    data = json.loads(result.stdout or "null")
+    if paginate:
+        data = [item for page in data for item in (page if isinstance(page, list) else [page])]
+    return data
+
+
+def gh_json_or_none(path):
+    result = run(["gh", "api", path], check=False)
+    if result.returncode != 0:
+        if "404" in result.stderr or "Not Found" in result.stderr:
+            return None
+        raise PlanError(f"gh api {path} failed: {result.stderr.strip()}")
+    return json.loads(result.stdout)
+
+
+def git(*args, check=True):
+    return run(["git", *args], check=check)
+
+
+def is_ancestor(a, b):
+    """a is b or an ancestor of b; false when b is not in the clone."""
+    if a == b:
+        return True
+    if git("cat-file", "-e", f"{b}^{{commit}}", check=False).returncode != 0:
+        return False
+    return git("merge-base", "--is-ancestor", a, b, check=False).returncode == 0
+
+
+def write_output(name, value):
+    value = str(value)
+    if "\n" in value or "\r" in value:
+        raise PlanError(f"output {name} must be one line")
+    path = os.environ.get("GITHUB_OUTPUT")
+    if path:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(f"{name}={value}\n")
+    print(f"{name}={value}")
+
+
+def write_summary(text):
+    path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if path:
+        with open(path, "a", encoding="utf-8") as handle:
+            handle.write(text + "\n")
+    print(text)
+
+
+def collect_run_history(repo, workflow_file):
+    runs = []
+    data = gh_json(f"repos/{repo}/actions/workflows/{workflow_file}/runs?per_page=60")
+    for item in data.get("workflow_runs", []):
+        # Finished runs that succeeded or were skipped cannot block anything.
+        if item["status"] == "completed" and item.get("conclusion") not in ("failure", "cancelled", "timed_out"):
+            continue
+        jobs = gh_json(f"repos/{repo}/actions/runs/{item['id']}/jobs?per_page=100&filter=latest")["jobs"]
+        runs.append({"id": item["id"], "status": item["status"],
+                     "jobs": [{"name": j["name"], "conclusion": j.get("conclusion")} for j in jobs]})
+    return runs
+
+
+def check_environment(repo):
+    environment = gh_json_or_none(f"repos/{repo}/environments/{ENVIRONMENT}")
+    policies = []
+    if environment is not None:
+        data = gh_json_or_none(f"repos/{repo}/environments/{ENVIRONMENT}/deployment-branch-policies") or {}
+        policies = [p["name"] for p in data.get("branch_policies", [])]
+    problems = environment_problems(environment, policies)
+    if problems:
+        raise PlanError("Main builds need approval, but approval is not set up: " + " ".join(problems))
+
+
+def fork_state(repo):
+    releases = gh_json(f"repos/{repo}/releases?per_page=100", paginate=True)
+    refs = gh_json(f"repos/{repo}/git/matching-refs/tags/v", paginate=True)
+    tags = [r["ref"].removeprefix("refs/tags/") for r in refs] + [r.get("tag_name", "") for r in releases]
+    return releases, sorted(set(tags))
+
+
+def plan_release(args, upstream_url):
+    version = args.version
+    if not re.fullmatch(SEMVER, version or ""):
+        raise PlanError(f"Version '{version}' must look like 2.0.3 (major.minor.patch, no leading v or zeroes)")
+    tag = f"v{version}-mac"
+    _, tags = fork_state(args.repo)
+    if not args.dry_run and tag in tags:
+        raise PlanError(f"Tag or release {tag} already exists; nothing will be replaced")
+    upstream_releases = gh_json(f"repos/{args.upstream_repo}/releases?per_page=100", paginate=True)
+    if not any(r.get("tag_name") == f"v{version}" and not r.get("draft") and not r.get("prerelease")
+               for r in upstream_releases):
+        raise PlanError(f"{args.upstream_repo} has no published stable release v{version}")
+    branch = f"release/{version}"
+    ref = f"refs/remotes/origin/{branch}"
+    if git("rev-parse", "--verify", "--quiet", ref, check=False).returncode != 0:
+        raise PlanError(f"The branch {branch} does not exist on {args.repo}. Create it from upstream's v{version} "
+                        f"plus the app code first (see the release documentation).")
+    source = git("rev-parse", ref).stdout.strip()
+    git("fetch", "--no-tags", "--quiet", upstream_url, f"+refs/tags/v{version}:refs/upstream/tags/v{version}")
+    upstream_commit = git("rev-parse", f"refs/upstream/tags/v{version}^{{commit}}").stdout.strip()
+    if not is_ancestor(upstream_commit, source):
+        raise PlanError(f"{branch} ({source[:10]}) does not contain upstream v{version} ({upstream_commit[:10]})")
+    file_version = git("show", f"{source}:VERSION").stdout.strip()
+    if file_version != version:
+        raise PlanError(f"VERSION on {branch} is {file_version}, expected {version}")
+    for name, value in (("kind", "release"), ("todo", "true"), ("version", version), ("tag", tag),
+                        ("source_sha", source), ("upstream_sha", upstream_commit), ("gate", "false"),
+                        ("cancel", "")):
+        write_output(name, value)
+    write_summary(f"### Release build {tag}\n\nSource: `{branch}` at `{source}`, which contains upstream v{version} "
+                  f"at `{upstream_commit}`.")
+
+
+def plan_main(args, upstream_url):
+    releases, tags = fork_state(args.repo)
+    stable = latest_stable(gh_json(f"repos/{args.upstream_repo}/releases?per_page=100", paginate=True))
+    if stable is None:
+        raise PlanError(f"{args.upstream_repo} has no published stable release")
+    base, base_tag = stable
+    git("fetch", "--no-tags", "--quiet", upstream_url,
+        "+refs/heads/main:refs/upstream/main", f"+refs/tags/{base_tag}:refs/upstream/tags/{base_tag}")
+    upstream_main = git("rev-parse", "refs/upstream/main").stdout.strip()
+    release_commit = git("rev-parse", f"refs/upstream/tags/{base_tag}^{{commit}}").stdout.strip()
+    builds = main_builds(releases)
+    for build in builds:
+        if git("cat-file", "-e", f"{build['upstream']}^{{commit}}", check=False).returncode != 0:
+            git("fetch", "--no-tags", "--quiet", upstream_url, build["upstream"], check=False)
+    states = run_states(collect_run_history(args.repo, args.workflow_file), args.run_id)
+    decision = decide_main(args.event, args.dry_run, upstream_main, args.app_sha, builds, states,
+                           is_ancestor, release_commit)
+    todo = decision["todo"]
+    for name, value in (("kind", "main"), ("todo", str(todo).lower()), ("cancel", " ".join(map(str, decision["cancel"]))),
+                        ("gate", str(todo and not args.dry_run).lower()), ("upstream_sha", upstream_main),
+                        ("version", base), ("source_sha", "")):
+        write_output(name, value)
+    if not todo:
+        write_summary(f"### Main build: nothing to do\n\n{decision['reason']}")
+        return
+    tag = f"v{base}-main.{next_main_number(base, tags)}"
+    write_output("tag", tag)
+    if not args.dry_run:
+        check_environment(args.repo)
+    earlier = [b for b in builds if b["base"] == base]
+    since = earlier[-1]["upstream"] if earlier else release_commit
+    log = git("log", "--max-count=40", "--no-merges", "--format=%h %an: %s", f"{since}..{upstream_main}",
+              check=False).stdout.splitlines() if is_ancestor(since, upstream_main) else []
+    lines = [f"### Main build proposed: `{tag}`", "", decision["reason"], "",
+             f"- Upstream main: `{upstream_main}`",
+             f"- mac-app: `{args.app_sha}`",
+             f"- Latest upstream release: `{base_tag}`", "",
+             f"Upstream commits since {'the previous main build' if earlier else base_tag} (at most 40):", "", "```"]
+    lines += [line.replace("`", "'") for line in log] + ["```", "",
+                                                         "The final number is checked again when the release is published."]
+    write_summary("\n".join(lines))
+
+
+def cmd_plan(args):
+    if args.event not in ("schedule", "workflow_dispatch"):
+        raise PlanError(f"Unexpected event {args.event}")
+    if args.ref != f"refs/heads/{BRANCH}":
+        raise PlanError(f"Start this workflow on the branch {BRANCH}, not {args.ref}: the signing environment "
+                        f"only admits that branch, and the workflow's own scripts come from it.")
+    upstream_url = f"https://github.com/{args.upstream_repo}"
+    if args.event == "schedule" or args.kind == "main":
+        plan_main(args, upstream_url)
+    else:
+        plan_release(args, upstream_url)
+
+
+def cmd_next_number(args):
+    """At publish time: the final tag, from the live tags."""
+    releases, tags = fork_state(args.repo)
+    if args.kind == "release":
+        tag = f"v{args.version}-mac"
+        if tag in tags:
+            raise PlanError(f"Tag or release {tag} already exists; nothing will be replaced")
+    else:
+        tag = f"v{args.version}-main.{next_main_number(args.version, tags)}"
+    earlier = [b for b in main_builds(releases) if b["base"] == args.version]
+    write_output("tag", tag)
+    write_output("latest", str(args.kind == "release" and release_is_latest(args.version, tags)).lower())
+    write_output("previous_upstream", earlier[-1]["upstream"] if earlier else "")
+
+
+def commit_env(date):
+    env = dict(os.environ)
+    env.update({"GIT_AUTHOR_NAME": BOT_NAME, "GIT_AUTHOR_EMAIL": BOT_EMAIL,
+                "GIT_COMMITTER_NAME": BOT_NAME, "GIT_COMMITTER_EMAIL": BOT_EMAIL,
+                "GIT_AUTHOR_DATE": f"{date} +0000", "GIT_COMMITTER_DATE": f"{date} +0000"})
+    return env
+
+
+def cmd_merge(args):
+    """Merge the pinned upstream commit into the checked-out mac-app commit, with mac-app's workflows.
+
+    If mac-app already contains the commit, nothing is merged and the build is of mac-app itself.
+    Only .github/workflows is taken from mac-app, so the commit changes no workflow file relative to
+    its first parent (GitHub refuses workflow changes pushed with GITHUB_TOKEN) and upstream's
+    workflows, which never run here, are not part of the built source. Any other conflict stops the
+    run. The result is committed as github-actions[bot].
+    """
+    for name in ("app_sha", "upstream_sha"):
+        if not SHA.match(getattr(args, name)):
+            raise PlanError(f"{name} must be a full lowercase commit hash")
+    if not re.fullmatch(r"[0-9]{9,11}", args.date):
+        raise PlanError("date must be a unix timestamp")
+    head = git("rev-parse", "HEAD").stdout.strip()
+    if head != args.app_sha:
+        raise PlanError(f"The checkout is {head}, not the planned mac-app commit {args.app_sha}")
+    git("fetch", "--no-tags", "--quiet", f"https://github.com/{args.upstream_repo}", args.upstream_sha)
+    if git("rev-parse", "FETCH_HEAD").stdout.strip() != args.upstream_sha:
+        raise PlanError("The fetched upstream commit is not the pinned one")
+    if git("merge-base", "--is-ancestor", args.upstream_sha, "HEAD", check=False).returncode == 0:
+        # mac-app already contains that upstream commit: it is built and tagged as it is.
+        print("mac-app already contains the upstream commit; nothing to merge")
+        write_output("commit", head)
+        write_output("tree", git("rev-parse", "HEAD^{tree}").stdout.strip())
+        return
+    env = commit_env(args.date)
+    merged = run(["git", "merge", "--no-commit", "--no-ff", "--quiet", args.upstream_sha], env=env, check=False)
+    unmerged = git("diff", "--name-only", "--diff-filter=U").stdout.splitlines()
+    outside = [name for name in unmerged if not name.startswith(WORKFLOW_DIR + "/")]
+    if merged.returncode != 0 and (outside or not unmerged):
+        raise PlanError("Merging upstream main into mac-app failed. " + (merged.stdout + merged.stderr).strip()
+                        + (" Conflicts: " + ", ".join(outside) if outside else ""))
+    git("rm", "-r", "-f", "-q", "--cached", "--ignore-unmatch", "--", WORKFLOW_DIR)
+    run(["rm", "-rf", WORKFLOW_DIR])
+    git("checkout", "HEAD", "--", WORKFLOW_DIR)
+    if git("ls-files", "-u").stdout.strip():
+        raise PlanError("Unresolved conflicts remain")
+    run(["git", "commit", "--quiet", "-m",
+         f"Build mac-app {args.app_sha[:10]} with upstream main {args.upstream_sha[:10]}",
+         "-m", "Automated merge for a main build. Workflow files are those of mac-app."], env=env)
+    verify_merge(args.app_sha, args.upstream_sha, "HEAD", clean=True)
+    write_output("commit", git("rev-parse", "HEAD").stdout.strip())
+    write_output("tree", git("rev-parse", "HEAD^{tree}").stdout.strip())
+
+
+def verify_merge(app_sha, upstream_sha, commit, clean=False):
+    """The commit merges exactly these two parents, with mac-app's workflows. With clean, the
+    working tree is also exactly the committed tree, so what is built is what is tagged."""
+    parents = git("rev-list", "--parents", "-n", "1", commit).stdout.split()[1:]
+    if parents != [app_sha, upstream_sha]:
+        raise PlanError(f"Unexpected parents {parents} for {commit}")
+    if git("rev-parse", f"{commit}:{WORKFLOW_DIR}").stdout != git("rev-parse", f"{app_sha}:{WORKFLOW_DIR}").stdout:
+        raise PlanError("The workflow files differ from mac-app's")
+    if clean and git("status", "--porcelain", "--untracked-files=all", "--ignored=no").stdout.strip():
+        raise PlanError("The working tree differs from the committed tree")
+
+
+def cmd_verify_merge(args):
+    verify_merge(args.app_sha, args.upstream_sha, args.commit)
+    print(f"{args.commit} merges mac-app {args.app_sha[:10]} and upstream {args.upstream_sha[:10]}")
+
+
+def cmd_notes(args):
+    for name in ("upstream_sha", "app_sha", "source_sha"):
+        if not SHA.match(getattr(args, name)):
+            raise PlanError(f"{name} must be a full lowercase commit hash")
+    notes = build_notes(args.kind, args.repo, args.upstream_repo, args.version, args.upstream_sha, args.app_sha,
+                        args.min_os, args.previous or None, args.source_sha, args.app_version or None)
+    Path(args.output).write_text(notes, encoding="utf-8")
+
+
+def parser():
+    top = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = top.add_subparsers(dest="command", required=True)
+    plan = sub.add_parser("plan")
+    plan.add_argument("--event", required=True)
+    plan.add_argument("--ref", required=True)
+    plan.add_argument("--kind", default="release", choices=["release", "main"])
+    plan.add_argument("--version", default="")
+    plan.add_argument("--dry-run", action="store_true")
+    plan.add_argument("--repo", required=True)
+    plan.add_argument("--upstream-repo", default="orion2re/orion2re")
+    plan.add_argument("--app-sha", required=True)
+    plan.add_argument("--run-id", type=int, default=None)
+    plan.add_argument("--workflow-file", default="release-macos-app.yml")
+    number = sub.add_parser("next-number")
+    number.add_argument("--repo", required=True)
+    number.add_argument("--kind", required=True, choices=["release", "main"])
+    number.add_argument("--version", required=True)
+    merge = sub.add_parser("merge")
+    merge.add_argument("--app-sha", required=True)
+    merge.add_argument("--upstream-sha", required=True)
+    merge.add_argument("--upstream-repo", default="orion2re/orion2re")
+    merge.add_argument("--date", required=True, help="unix timestamp for the commit")
+    verify = sub.add_parser("verify-merge")
+    verify.add_argument("--app-sha", required=True)
+    verify.add_argument("--upstream-sha", required=True)
+    verify.add_argument("--commit", default="HEAD")
+    notes = sub.add_parser("notes")
+    for name in ("kind", "repo", "version", "upstream-sha", "app-sha", "min-os", "source-sha", "output"):
+        notes.add_argument(f"--{name}", required=True)
+    notes.add_argument("--upstream-repo", default="orion2re/orion2re")
+    notes.add_argument("--previous", default="")
+    notes.add_argument("--app-version", default="")
+    return top
+
+
+def main(argv=None):
+    args = parser().parse_args(argv)
+    handlers = {"plan": cmd_plan, "next-number": cmd_next_number, "merge": cmd_merge,
+                "verify-merge": cmd_verify_merge, "notes": cmd_notes}
+    try:
+        handlers[args.command](args)
+    except PlanError as error:
+        print(f"::error::{error}" if os.environ.get("GITHUB_ACTIONS") else f"error: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
