@@ -8,15 +8,19 @@ name: Release standalone macOS app
 #           release/X.Y.Z with no approval step. Source: release/X.Y.Z when that branch exists, otherwise
 #           a derived commit (upstream's tag plus our app changes). The full tests are not repeated for
 #           an existing branch: a real run requires CI to have passed for a push of that exact commit.
-#  main     Checked once a day, and startable by hand. The newest upstream main merged into mac-app.
-#           Only runs when upstream main has a commit that no published main build has. Published as a
-#           pre-release v<latest upstream release>-main.<N>, never Latest.
+#  main     Called a pre-release in the release notes. Checked once a day, and startable by hand. The
+#           newest upstream main merged into mac-app. Only runs when upstream main has a commit that no
+#           published pre-release has. Published as a GitHub pre-release v<VERSION of upstream main>-pre-release.<N>,
+#           never Latest.
 #
 # Every request from the daily check (main or release) waits for the approval of the environment
 # main-release BEFORE anything is built, signed or published; the merge or derivation is checked
 # first, in the unprivileged prepare job. Every run is on the branch mac-app (the signing environment
 # admits nothing else). The scripts that handle secrets always come from this workflow's own commit.
 # Source built from anywhere else is checked out separately and gets no secrets and a read-only token.
+# GitHub only lets the workflow token push a tag whose workflow files exist, unchanged, on a branch. So
+# where the tagged commit carries mac-app's workflow files (a pre-release, a derived release), the run
+# stops if mac-app's workflow folder changed since the run was started.
 # See docs/content/manual/overview/file-locations.md, "Releasing the signed standalone macOS app".
 
 on:
@@ -170,7 +174,7 @@ jobs:
         run: |
           if [[ "$KIND" == main ]]; then
             python3 -I tools/release_plan.py merge --app-sha "$APP_SHA" --upstream-sha "$UPSTREAM_SHA" \
-              --date "$COMMIT_DATE" --upstream-repo "$UPSTREAM_REPO"
+              --date "$COMMIT_DATE" --upstream-repo "$UPSTREAM_REPO" --version "$VERSION"
           else
             python3 -I tools/release_plan.py derive --app-sha "$APP_SHA" --tag-sha "$UPSTREAM_SHA" \
               --version "$VERSION" --date "$COMMIT_DATE" --upstream-repo "$UPSTREAM_REPO"
@@ -186,6 +190,16 @@ jobs:
             python3 -I tools/release_plan.py bundle --output "$RUNNER_TEMP/source.bundle"
             echo "bundle=true" >> "$GITHUB_OUTPUT"
           fi
+      # What the approval is asked for: the list of changes the release notes will have, from the same code.
+      - name: Summarize the changes of the derived release
+        if: ${{ env.KIND == 'release' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.make.outputs.commit }}
+        run: |
+          python3 -I tools/release_plan.py whats-new --kind release --repo "$GITHUB_REPOSITORY" \
+            --upstream-repo "$UPSTREAM_REPO" --version "$VERSION" --upstream-sha "$UPSTREAM_SHA" \
+            --app-sha "$APP_SHA" --source-sha "$COMMIT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ steps.bundle.outputs.bundle == 'true' }}
         with:
@@ -233,6 +247,7 @@ jobs:
       EXPECTED_COMMIT: ${{ needs.prepare.outputs.commit || needs.plan.outputs.source_sha }}
       BUNDLE: ${{ needs.prepare.outputs.bundle }}
       UPSTREAM_SHA: ${{ needs.plan.outputs.upstream_sha }}
+      SOURCE_KIND: ${{ needs.plan.outputs.source_kind }}
       # Never bundle or look at a local game folder.
       ORION2RE_GAME_DIR: ''
       SDL_VIDEODRIVER: dummy
@@ -246,6 +261,14 @@ jobs:
           ref: ${{ github.sha }}
           path: trusted
           persist-credentials: false
+      # Before the long work: the tag can only be pushed if mac-app's workflow files are still these.
+      - name: Check that mac-app's workflow files have not changed
+        if: ${{ env.DRY_RUN != 'true' && (env.KIND == 'main' || env.SOURCE_KIND == 'derived') }}
+        working-directory: trusted
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_SHA: ${{ github.sha }}
+        run: python3 -I tools/release_plan.py check-workflows --repo "$GITHUB_REPOSITORY" --app-sha "$APP_SHA"
       # The source to build: exactly the commit named above. A new commit made by the prepare job
       # comes from its bundle; its parents are fetched first.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -359,6 +382,8 @@ jobs:
       min_os: ${{ steps.finish.outputs.min_os }}
     env:
       EXPECTED_SHA256: ${{ needs.build.outputs.zip_sha256 }}
+      KIND: ${{ needs.plan.outputs.kind }}
+      SOURCE_KIND: ${{ needs.plan.outputs.source_kind }}
     steps:
       # Only the signing script, the DMG layout and the verifier are used, all from this workflow's
       # own commit. Nothing from the built source is run, and the app is never launched.
@@ -366,6 +391,13 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      # Again, just before anything is signed.
+      - name: Check that mac-app's workflow files have not changed
+        if: ${{ env.KIND == 'main' || env.SOURCE_KIND == 'derived' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_SHA: ${{ github.sha }}
+        run: python3 -I tools/release_plan.py check-workflows --repo "$GITHUB_REPOSITORY" --app-sha "$APP_SHA"
       - name: Check the signing secrets
         env:
           MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
@@ -457,6 +489,7 @@ jobs:
       BUILT_COMMIT: ${{ needs.build.outputs.commit }}
       DMG_SHA256: ${{ needs.sign.outputs.dmg_sha256 }}
       MIN_OS: ${{ needs.sign.outputs.min_os }}
+      UPSTREAM_TAG: ${{ needs.plan.outputs.upstream_tag }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -472,6 +505,9 @@ jobs:
         with:
           name: source-bundle
           path: bundle
+      - name: Check that mac-app's workflow files have not changed
+        if: ${{ env.KIND == 'main' || env.SOURCE_KIND == 'derived' }}
+        run: python3 -I tools/release_plan.py check-workflows --repo "$GITHUB_REPOSITORY" --app-sha "$APP_SHA"
       - name: Check the disk image
         run: |
           actual=$(shasum -a 256 signed/signed.dmg | cut -d' ' -f1)
@@ -484,17 +520,17 @@ jobs:
       - name: The source commit
         id: final
         run: |
-          app_version=
           if [[ "$BUNDLE" == true ]]; then
             git fetch --no-tags --quiet "https://github.com/$UPSTREAM_REPO" "$UPSTREAM_SHA"
             git fetch --no-tags --quiet bundle/source.bundle refs/heads/prepared:refs/heads/built-source
             commit=$(git rev-parse refs/heads/built-source)
             if [[ "$KIND" == main ]]; then
-              # Two parents, mac-app's workflows: a push of it does not change any workflow file.
+              # Two parents, mac-app's workflows, which exist unchanged on a branch.
               python3 -I tools/release_plan.py verify-merge --app-sha "$APP_SHA" --upstream-sha "$UPSTREAM_SHA" --commit "$commit"
             else
-              # One parent, upstream's release commit, upstream's workflows, the right VERSION.
-              python3 -I tools/release_plan.py verify-derived --tag-sha "$UPSTREAM_SHA" --version "$VERSION" --commit "$commit"
+              # One parent, upstream's release commit, mac-app's workflows, the right VERSION.
+              python3 -I tools/release_plan.py verify-derived --tag-sha "$UPSTREAM_SHA" --version "$VERSION" \
+                --app-sha "$APP_SHA" --commit "$commit"
             fi
           elif [[ "$KIND" == main ]]; then
             # mac-app already contained the upstream commit and was built as it is.
@@ -504,25 +540,23 @@ jobs:
           fi
           [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
           [[ "$commit" == "$BUILT_COMMIT" ]]
-          [[ "$KIND" != main ]] || app_version=$(git show "$commit:VERSION")
-          {
-            echo "commit=$commit"
-            echo "app_version=$app_version"
-          } >> "$GITHUB_OUTPUT"
+          # A pre-release is named after the version the app reports.
+          [[ "$KIND" != main ]] || [[ "$(git show "$commit:VERSION")" == "$VERSION" ]]
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Publish the source and the release
         env:
           COMMIT: ${{ steps.final.outputs.commit }}
-          APP_VERSION: ${{ steps.final.outputs.app_version }}
         run: |
           # The number is worked out here, after the approval and the signing, from the live tags.
-          out=$(python3 -I tools/release_plan.py next-number --repo "$GITHUB_REPOSITORY" --kind "$KIND" --version "$VERSION")
-          TAG=$(printf '%s\n' "$out" | sed -n 's/^tag=//p')
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-mac|-main\.[0-9]+)$ ]]
-          latest=$(printf '%s\n' "$out" | sed -n 's/^latest=//p')
-          previous=$(printf '%s\n' "$out" | sed -n 's/^previous_upstream=//p')
+          out=$(python3 -I tools/release_plan.py next-number --repo "$GITHUB_REPOSITORY" --upstream-repo "$UPSTREAM_REPO" \
+            --kind "$KIND" --version "$VERSION")
+          field() { printf '%s\n' "$out" | sed -n "s/^$1=//p"; }
+          TAG=$(field tag)
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-mac|-pre-release\.[0-9]+)$ ]]
+          latest=$(field latest)
           if [[ "$KIND" == main ]]; then
             name="Orion2-Redone-${TAG#v}-macos-arm64.dmg"
-            title="Orion2 Redone ${TAG#v} for macOS (unofficial development build)"
+            title="Orion2 Redone ${VERSION} pre-release ${TAG##*.} for macOS (unofficial)"
             flags=(--prerelease --latest=false)
           else
             name="Orion2-Redone-$VERSION-macos-arm64.dmg"
@@ -534,8 +568,9 @@ jobs:
           (cd dist && shasum -a 256 "$name" > "$name.sha256")
           python3 -I tools/release_plan.py notes --kind "$KIND" --repo "$GITHUB_REPOSITORY" --upstream-repo "$UPSTREAM_REPO" \
             --version "$VERSION" --upstream-sha "${UPSTREAM_SHA}" --app-sha "$APP_SHA" --min-os "$MIN_OS" \
-            --previous "$previous" --source-sha "$COMMIT" --app-version "$APP_VERSION" \
-            --source-kind "$SOURCE_KIND" --output notes.md
+            --previous "$(field previous_upstream)" --previous-app "$(field previous_app)" \
+            --previous-release "$(field previous_release)" --previous-tag "$(field previous_tag)" \
+            --upstream-tag "$UPSTREAM_TAG" --source-sha "$COMMIT" --source-kind "$SOURCE_KIND" --output notes.md
           # The tag is the source: it points at the commit that was built.
           header=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           pushed=false

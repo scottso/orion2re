@@ -5,8 +5,8 @@ Two kinds of build exist (see docs/content/manual/overview/file-locations.md):
 
 * release: upstream's stable release X.Y.Z plus our app code, from the branch
   release/X.Y.Z. Tag v<X.Y.Z>-mac.
-* main: the newest upstream main merged into mac-app. Tag
-  v<latest stable upstream release>-main.<N>, published as a pre-release.
+* main (called pre-release in user-facing text): the newest upstream main merged into mac-app. Tag
+  v<VERSION of upstream main>-pre-release.<N>, published as a GitHub pre-release.
 
 The decisions are plain functions so tests/packaging/test_release_plan.py can
 run them without a network. Only the `plan`, `next-number`, `merge` and
@@ -17,6 +17,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import posixpath
 import re
 import subprocess
 import sys
@@ -24,7 +25,10 @@ import tempfile
 
 SEMVER = r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)"
 RELEASE_TAG = re.compile(rf"^v({SEMVER})-mac\Z")
-MAIN_TAG = re.compile(rf"^v({SEMVER})-main\.(0|[1-9][0-9]*)\Z")
+MAIN_TAG = re.compile(rf"^v({SEMVER})-pre-release\.(0|[1-9][0-9]*)\Z")
+# The first name of pre-releases. Such a release still counts as built (through its marker), but its
+# number is never used for numbering.
+OLD_MAIN_TAG = re.compile(rf"^v({SEMVER})-main\.(0|[1-9][0-9]*)\Z")
 UPSTREAM_TAG = re.compile(rf"^v({SEMVER})\Z")
 SHA = re.compile(r"^[0-9a-f]{40}\Z")
 MARKER = re.compile(r"<!-- orion2re-main-build upstream=([0-9a-f]{40}) app=([0-9a-f]{40}) -->")
@@ -91,12 +95,17 @@ def marker(upstream, app):
 
 
 def main_builds(releases):
-    """Published main builds, oldest first: dicts with tag, base, number, upstream, app."""
+    """Published pre-releases (also under their old -main.N names), oldest first: dicts with tag, base,
+    number, upstream, app. The newest one is the one the next build is compared with."""
     builds = []
     for release in releases:
         if release.get("draft"):
             continue
-        parsed = parse_tag(release.get("tag_name", ""))
+        tag = release.get("tag_name", "")
+        parsed = parse_tag(tag)
+        old = OLD_MAIN_TAG.match(tag)
+        if old:
+            parsed = ("main", old.group(1), int(old.group(2)))
         found = MARKER.search(release.get("body") or "")
         if parsed and parsed[0] == "main" and found:
             builds.append({"tag": release["tag_name"], "base": parsed[1], "number": parsed[2],
@@ -185,16 +194,16 @@ def decide_main(event, dry_run, upstream_main, app_sha, builds, states, is_ances
     if not any(is_ancestor(upstream_main, build["upstream"]) for build in builds):
         if not manual and (state == "blocked" or app_sha in entry.get("prepare_failed", ())):
             return {"todo": False, "cancel": [],
-                    "reason": "A build of this upstream commit failed, was rejected, or did not merge into this "
+                    "reason": "A pre-release of this upstream commit failed, was rejected, or did not merge into this "
                               "mac-app commit before. It waits for a newer upstream commit or a manual start."}
-        todo, reason = True, "Upstream main has commits that no published main build has."
+        todo, reason = True, "Upstream main has commits that no published pre-release has."
     elif manual and builds and builds[-1]["app"] != app_sha:
-        todo, reason = True, "mac-app has changed since the last main build (manual start)."
+        todo, reason = True, "mac-app has changed since the last pre-release (manual start)."
     elif manual and dry_run:
         todo, reason = True, "Dry run of the current state."
     else:
         return {"todo": False, "cancel": [],
-                "reason": "Upstream main has no commit that a published main build lacks."}
+                "reason": "Upstream main has no commit that a published pre-release lacks."}
     # A newer request replaces runs still waiting for approval; never one that has started.
     return {"todo": todo, "reason": reason, "cancel": [] if dry_run else waiting_runs(states, "main", key)}
 
@@ -270,9 +279,16 @@ def environment_problems(environment, policies):
 
 
 def build_notes(kind, repo, upstream_repo, version, upstream_sha, app_sha, min_os, previous, source_sha,
-                app_version=None, source_kind="existing"):
-    """Release notes. previous: for a main build, the upstream commit of the previous
-    main build of this version, or None for the first one (compared with the upstream release)."""
+                source_kind="existing", whats_new="", workflow_note="", upstream_tag=None):
+    """Release notes.
+
+    version: for a release build the upstream release; for a pre-release the VERSION of upstream main,
+    which is also the number in the tag. upstream_tag: for a pre-release, upstream's latest release,
+    which the build is newer than. previous: for a pre-release, the upstream commit of the newest
+    earlier pre-release, or None (then changes are counted from upstream_tag).
+    whats_new: the "What's new" section from whats_new_text (the run summary shows the same text).
+    workflow_note: one line on how the source's workflow files differ from upstream's.
+    """
     site = f"https://github.com/{upstream_repo}"
     if kind == "release":
         built = (f"[release/{version}](https://github.com/{repo}/tree/release/{version})" if source_kind == "existing"
@@ -282,18 +298,22 @@ def build_notes(kind, repo, upstream_repo, version, upstream_sha, app_sha, min_o
                  f"- Build: upstream release v{version} plus the standalone macOS app code ({built}).",
                  f"- Upstream release: {site}/releases/tag/v{version}"]
     else:
-        old = previous or f"v{version}"
-        since = "the previous main build" if previous else f"upstream release v{version}"
+        release = upstream_tag or f"v{version}"
+        old = previous or release
+        since = "the previous pre-release" if previous else f"upstream release {release}"
         lines = ["Unofficial development build of Orion2 Redone with changes. It is not made or endorsed by the upstream project, "
                  "and it may be unfinished.",
                  "",
-                 f"- Build: upstream main at commit [`{upstream_sha[:10]}`]({site}/commit/{upstream_sha}), newer than "
-                 f"upstream release v{version}, merged with our standalone macOS app code "
+                 f"- Build: a pre-release of upstream's main on the way to {version}: upstream main at commit "
+                 f"[`{upstream_sha[:10]}`]({site}/commit/{upstream_sha}), merged with our standalone macOS app code "
                  f"([mac-app `{app_sha[:10]}`](https://github.com/{repo}/commit/{app_sha})).",
+                 f"- It is newer than upstream's latest release, [{release}]({site}/releases/tag/{release})"
+                 + (f", and still says {version}." if release == f"v{version}" else "."),
                  f"- Upstream changes since {since}: {site}/compare/{old}...{upstream_sha}"]
-        if app_version:
-            lines.append(f"- The app may show upstream's next version number ({app_version}), because upstream main "
-                         f"has already moved past v{version}.")
+    if workflow_note:
+        lines.append(f"- {workflow_note}")
+    if whats_new:
+        lines += ["", whats_new.rstrip("\n"), ""]
     lines += ["- You need your own original Master of Orion II game files. They are not included.",
               "- To install, open the disk image and drag Orion2 Redone to Applications.",
               "- Apple Silicon Macs only.",
@@ -359,11 +379,13 @@ def write_output(name, value):
 
 
 def write_summary(text):
+    """To the run summary as it is. The log gets every line prefixed, so that text from commits or
+    changelogs can never act as a workflow command."""
     path = os.environ.get("GITHUB_STEP_SUMMARY")
     if path:
         with open(path, "a", encoding="utf-8") as handle:
             handle.write(text + "\n")
-    print(text)
+    print("\n".join("summary| " + line for line in text.splitlines()))
 
 
 def collect_run_history(repo, workflow_file):
@@ -395,6 +417,22 @@ def fork_state(repo):
     refs = gh_json(f"repos/{repo}/git/matching-refs/tags/v", paginate=True)
     tags = [r["ref"].removeprefix("refs/tags/") for r in refs] + [r.get("tag_name", "") for r in releases]
     return releases, sorted(set(tags))
+
+
+def release_context(repo, upstream_repo, kind, version):
+    """What the notes compare with, from the live releases: the newest earlier pre-release (its
+    upstream commit and its mac-app commit), and for a release build the previous release build and
+    upstream's previous stable release."""
+    releases, tags = fork_state(repo)
+    builds = main_builds(releases)
+    context = {"previous_upstream": builds[-1]["upstream"] if builds else "",
+               "previous_app": builds[-1]["app"] if builds else "",
+               "previous_release": "", "previous_tag": ""}
+    if kind == "release":
+        context["previous_release"] = previous_release_version(version, tags) or ""
+        upstream_releases = gh_json(f"repos/{upstream_repo}/releases?per_page=100", paginate=True)
+        context["previous_tag"] = previous_stable_tag(version, upstream_releases) or ""
+    return releases, tags, context
 
 
 def emit_plan(kind, names, **values):
@@ -433,6 +471,14 @@ def branch_ci(repo, source):
     return release_ci_status(runs, source)
 
 
+def summary_whats_new(kind, args, version, upstream_sha, source_sha, upstream_tag=""):
+    """The text of the release notes' "What's new" section, for the run summary."""
+    _, _, context = release_context(args.repo, args.upstream_repo, kind, version)
+    return whats_new_text(kind, args.repo, args.upstream_repo, version, upstream_sha, args.app_sha, source_sha,
+                          upstream_tag, context["previous_upstream"], context["previous_app"],
+                          context["previous_release"], context["previous_tag"])
+
+
 def plan_release(args, upstream_url):
     """A release build started by hand, from the existing branch release/<version>."""
     version = args.version
@@ -458,7 +504,8 @@ def plan_release(args, upstream_url):
               todo=True, version=version, tag=tag, source_sha=source, upstream_sha=upstream_commit,
               upstream_tag=f"v{version}", source_kind="existing")
     write_summary(f"### Release build {tag}\n\nSource: `release/{version}` at `{source}`, which contains upstream "
-                  f"v{version} at `{upstream_commit}`.\n\nCI ({ci_state}): {ci_message}")
+                  f"v{version} at `{upstream_commit}`.\n\nCI ({ci_state}): {ci_message}\n\n"
+                  + summary_whats_new("release", args, version, upstream_commit, source))
 
 
 def plan_release_auto(args, upstream_url):
@@ -506,7 +553,19 @@ def plan_release_auto(args, upstream_url):
         f"- Upstream release: `{tag}` at `{tag_sha}`",
         f"- mac-app: `{args.app_sha}`",
         f"- {where}",
-        "- It will be marked Latest.", ""]))
+        "- It will be marked Latest.", "",
+        summary_whats_new("release", args, version, tag_sha, source) if source else
+        "The list of changes follows in the summary of the preparation job."]))
+
+
+def upstream_version(upstream_sha):
+    """VERSION of the pinned upstream main commit: the number the app reports and the tag uses."""
+    shown = git("show", f"{upstream_sha}:VERSION", check=False)
+    version = shown.stdout.strip()
+    if shown.returncode != 0 or not re.fullmatch(SEMVER, version):
+        raise PlanError(f"VERSION at upstream main {upstream_sha[:10]} is {version!r}, not major.minor.patch "
+                        f"(for example 2.0.4); a pre-release cannot be named.")
+    return version
 
 
 def plan_main(args, upstream_url):
@@ -514,7 +573,7 @@ def plan_main(args, upstream_url):
     stable = latest_stable(gh_json(f"repos/{args.upstream_repo}/releases?per_page=100", paginate=True))
     if stable is None:
         raise PlanError(f"{args.upstream_repo} has no published stable release")
-    base, base_tag = stable
+    release_version, base_tag = stable
     git("fetch", "--no-tags", "--quiet", upstream_url,
         "+refs/heads/main:refs/upstream/main", f"+refs/tags/{base_tag}:refs/upstream/tags/{base_tag}")
     upstream_main = git("rev-parse", "refs/upstream/main").stdout.strip()
@@ -527,27 +586,25 @@ def plan_main(args, upstream_url):
     decision = decide_main(args.event, args.dry_run, upstream_main, args.app_sha, builds, states,
                            is_ancestor, release_commit)
     if not decision["todo"]:
-        emit_plan("main", None, version=base, upstream_sha=upstream_main)
-        write_summary(f"### Main build: nothing to do\n\n{decision['reason']}")
+        emit_plan("main", None, version=release_version, upstream_sha=upstream_main)
+        write_summary(f"### Pre-release: nothing to do\n\n{decision['reason']}")
         return
-    tag = f"v{base}-main.{next_main_number(base, tags)}"
+    # Named after the version the app reports: VERSION at the pinned upstream commit.
+    version = upstream_version(upstream_main)
+    tag = f"v{version}-pre-release.{next_main_number(version, tags)}"
     if not args.dry_run:
         check_environment(args.repo)
-    emit_plan("main", job_names("main", args.dry_run, upstream_main, args.app_sha), todo=True, version=base, tag=tag,
+    emit_plan("main", job_names("main", args.dry_run, upstream_main, args.app_sha), todo=True, version=version, tag=tag,
               upstream_sha=upstream_main, upstream_tag=base_tag, gate=not args.dry_run,
               cancel=" ".join(map(str, decision["cancel"])), prepare=True, run_tests=True, source_kind="merge")
-    earlier = [b for b in builds if b["base"] == base]
-    since = earlier[-1]["upstream"] if earlier else release_commit
-    log = git("log", "--max-count=40", "--no-merges", "--format=%h %an: %s", f"{since}..{upstream_main}",
-              check=False).stdout.splitlines() if is_ancestor(since, upstream_main) else []
-    lines = [f"### Main build proposed: `{tag}`", "", decision["reason"], "",
+    newer = f" It still says {version}, like the release." if version == release_version else ""
+    lines = [f"### Pre-release proposed: `{tag}`", "", decision["reason"], "",
              "This is a build of upstream MAIN merged into mac-app, published as a pre-release.", "",
-             f"- Upstream main: `{upstream_main}`",
+             f"- Upstream main: `{upstream_main}` (VERSION {version})",
              f"- mac-app: `{args.app_sha}`",
-             f"- Latest upstream release: `{base_tag}`", "",
-             f"Upstream commits since {'the previous main build' if earlier else base_tag} (at most 40):", "", "```"]
-    lines += [line.replace("`", "'") for line in log] + ["```", "",
-                                                         "The final number is checked again when the release is published."]
+             f"- Newer than upstream's latest release: `{base_tag}`.{newer}", "",
+             summary_whats_new("main", args, version, upstream_main, args.app_sha, base_tag), "",
+             "The final number is checked again when the release is published."]
     write_summary("\n".join(lines))
 
 
@@ -567,18 +624,18 @@ def cmd_plan(args):
 
 
 def cmd_next_number(args):
-    """At publish time: the final tag, from the live tags."""
-    releases, tags = fork_state(args.repo)
+    """At publish time: the final tag and what the notes compare with, from the live releases."""
+    _, tags, context = release_context(args.repo, args.upstream_repo, args.kind, args.version)
     if args.kind == "release":
         tag = f"v{args.version}-mac"
         if tag in tags:
             raise PlanError(f"Tag or release {tag} already exists; nothing will be replaced")
     else:
-        tag = f"v{args.version}-main.{next_main_number(args.version, tags)}"
-    earlier = [b for b in main_builds(releases) if b["base"] == args.version]
+        tag = f"v{args.version}-pre-release.{next_main_number(args.version, tags)}"
     write_output("tag", tag)
     write_output("latest", str(args.kind == "release" and release_is_latest(args.version, tags)).lower())
-    write_output("previous_upstream", earlier[-1]["upstream"] if earlier else "")
+    for name, value in context.items():
+        write_output(name, value)
 
 
 def commit_env(date):
@@ -589,13 +646,22 @@ def commit_env(date):
     return env
 
 
+def check_source_version(commit, version):
+    """The built app reports VERSION of its source, and the tag says the same number."""
+    if not version:
+        return
+    found = git("show", f"{commit}:VERSION", check=False).stdout.strip()
+    if found != version:
+        raise PlanError(f"VERSION in the merged source is '{found}', but the pre-release is named after {version}.")
+
+
 def cmd_merge(args):
     """Merge the pinned upstream commit into the checked-out mac-app commit, with mac-app's workflows.
 
     If mac-app already contains the commit, nothing is merged and the build is of mac-app itself.
-    Only .github/workflows is taken from mac-app, so the commit changes no workflow file relative to
-    its first parent (GitHub refuses workflow changes pushed with GITHUB_TOKEN) and upstream's
-    workflows, which never run here, are not part of the built source. Any other conflict stops the
+    Only .github/workflows is taken from mac-app, so the commit has exactly mac-app's workflow files
+    (GitHub refuses a push with GITHUB_TOKEN of workflow files that are not on a branch unchanged) and
+    upstream's workflows, which never run here, are not part of the built source. Any other conflict stops the
     run. The result is committed as github-actions[bot].
     """
     for name in ("app_sha", "upstream_sha"):
@@ -612,6 +678,7 @@ def cmd_merge(args):
     if git("merge-base", "--is-ancestor", args.upstream_sha, "HEAD", check=False).returncode == 0:
         # mac-app already contains that upstream commit: it is built and tagged as it is.
         print("mac-app already contains the upstream commit; nothing to merge")
+        check_source_version(head, args.version)
         write_output("commit", head)
         write_output("tree", git("rev-parse", "HEAD^{tree}").stdout.strip())
         return
@@ -631,6 +698,7 @@ def cmd_merge(args):
          f"Build mac-app {args.app_sha[:10]} with upstream main {args.upstream_sha[:10]}",
          "-m", "Automated merge for a main build. Workflow files are those of mac-app."], env=env)
     verify_merge(args.app_sha, args.upstream_sha, "HEAD", clean=True)
+    check_source_version("HEAD", args.version)
     git("update-ref", "refs/heads/prepared", "HEAD")
     write_output("commit", git("rev-parse", "HEAD").stdout.strip())
     write_output("tree", git("rev-parse", "HEAD^{tree}").stdout.strip())
@@ -699,10 +767,10 @@ def derive_tree(app_sha, tag_sha, upstream_main="refs/upstream/main"):
 def cmd_derive(args):
     """Make the source of an upstream release that has no release/<version> branch.
 
-    One commit on top of upstream's tag. Its tree is derive_tree, with .github/workflows exactly as in
-    the tag: so the commit changes no workflow file relative to its parent (GitHub refuses workflow
-    changes pushed with GITHUB_TOKEN), release-macos-app.yml stays out, and the workflows are upstream's.
-    The commit is made as github-actions[bot] and stored as refs/heads/prepared.
+    One commit on top of upstream's tag. Its tree is derive_tree, with .github/workflows exactly as on
+    mac-app at app_sha. GitHub refuses a push with the workflow token of workflow files that do not exist
+    with the same path and content on a branch of the repository, and mac-app's are on a branch, while
+    upstream's may not be. The commit is made as github-actions[bot] and stored as refs/heads/prepared.
     """
     for name in ("app_sha", "tag_sha"):
         if not SHA.match(getattr(args, name)):
@@ -722,37 +790,37 @@ def cmd_derive(args):
     if conflicts:
         raise PlanError(f"Deriving v{args.version} failed (position of the release against upstream {base[:10]}, "
                         f"which mac-app contains: {position}). Conflicting files: {', '.join(conflicts)}. Make release/{args.version} by hand.")
-    tree = replace_workflows(tree, args.tag_sha)
+    tree = replace_workflows(tree, args.app_sha)
     version = git("show", f"{tree}:VERSION", check=False).stdout.strip()
     if version != args.version:
         raise PlanError(f"VERSION in the derived source is '{version}', expected {args.version}")
     commit = run(["git", "commit-tree", tree, "-p", args.tag_sha, "-m",
                   f"Add the standalone macOS app to upstream {args.version}",
                   "-m", f"Automated derivation from mac-app {args.app_sha[:10]} onto the upstream release "
-                        f"commit {args.tag_sha[:10]}. Workflow files are upstream's."],
+                        f"commit {args.tag_sha[:10]}. Workflow files are those of mac-app."],
                  env=commit_env(args.date)).stdout.strip()
     git("update-ref", "refs/heads/prepared", commit)
-    verify_derived(commit, args.tag_sha, args.version)
+    verify_derived(commit, args.tag_sha, args.version, args.app_sha)
     print(f"position of the release against upstream {base[:10]}, which mac-app contains: {position}")
     write_output("commit", commit)
     write_output("tree", tree)
     write_output("position", position)
 
 
-def verify_derived(commit, tag_sha, version):
-    """One parent, the upstream release commit; its workflows are upstream's; VERSION is right."""
+def verify_derived(commit, tag_sha, version, app_sha):
+    """One parent, the upstream release commit; its workflows are mac-app's; VERSION is right."""
     parents = git("rev-list", "--parents", "-n", "1", commit).stdout.split()[1:]
     if parents != [tag_sha]:
         raise PlanError(f"Unexpected parents {parents} for {commit}")
-    if git("rev-parse", f"{commit}:{WORKFLOW_DIR}").stdout != git("rev-parse", f"{tag_sha}:{WORKFLOW_DIR}").stdout:
-        raise PlanError("The workflow files differ from the upstream release's")
+    if git("rev-parse", f"{commit}:{WORKFLOW_DIR}").stdout != git("rev-parse", f"{app_sha}:{WORKFLOW_DIR}").stdout:
+        raise PlanError("The workflow files differ from mac-app's")
     found = git("show", f"{commit}:VERSION").stdout.strip()
     if found != version:
         raise PlanError(f"VERSION is {found}, expected {version}")
 
 
 def cmd_verify_derived(args):
-    verify_derived(args.commit, args.tag_sha, args.version)
+    verify_derived(args.commit, args.tag_sha, args.version, args.app_sha)
     print(f"{args.commit} is upstream {args.version} ({args.tag_sha[:10]}) plus the app code")
 
 
@@ -767,14 +835,457 @@ def cmd_verify_merge(args):
     print(f"{args.commit} merges mac-app {args.app_sha[:10]} and upstream {args.upstream_sha[:10]}")
 
 
-def cmd_notes(args):
-    for name in ("upstream_sha", "app_sha", "source_sha"):
-        if not SHA.match(getattr(args, name)):
+# --- "What's new" -------------------------------------------------------------------------
+# One piece of code makes the text, for the run summary (approval) and for the release notes.
+# Commit subjects and changelog text are untrusted: they are escaped, never passed to a shell, and
+# only ever written to files; the summary printed to the log has every line prefixed.
+
+ZWSP = "\u200b"
+COMMIT_CAP = 50
+SUBJECT_MAX = 200
+WHATS_NEW_BUDGET = 60000
+BODY_LIMIT = 125000
+CHANGELOG_PATH = "docs/content/changelog.md"
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+VERSION_HEADING = re.compile(rf"^## ({SEMVER})[ \t]*$")
+MAC_HEADING = re.compile(r"^### macOS[ \t]*$")
+LINK = re.compile(r"(!?)\[([^\]\n]*)\]\(\s*(<[^>\n]*>|(?:[^()\s]|\([^()\s]*\))+)((?:\s+(?:\"[^\"\n]*\"|'[^'\n]*'))?)\s*\)")
+REVISION = re.compile(r"\^?[0-9a-f]{40}(\.\.[0-9a-f]{40})?")
+
+
+def clean_text(text, limit=SUBJECT_MAX):
+    """One line of plain printable characters, at most limit long."""
+    text = "".join(ch if ch.isprintable() else " " for ch in text)
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[:limit - 1].rstrip() + "\u2026"
+
+
+def escape_markdown(text, limit=SUBJECT_MAX):
+    """Text that renders as itself: no markup, no HTML, no mention, no issue or commit link."""
+    text = clean_text(text, limit)
+    text = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    text = re.sub(r"[0-9a-fA-F]{7,40}", lambda m: m.group(0)[:6] + ZWSP + m.group(0)[6:], text)
+    text = re.sub(r"([\\`*_\[\]()#+!|~$])", lambda m: "\\" + m.group(1) + (ZWSP if m.group(1) == "#" else ""), text)
+    text = text.replace("@", "@" + ZWSP).replace("://", ":" + ZWSP + "//").replace("www.", "www" + ZWSP + ".")
+    return re.sub(r"(?i)\bGH-", "GH-" + ZWSP, text)
+
+
+def commit_bullets(entries, total, commit_url, compare_url):
+    """One bullet per commit (subject, short hash linked to the commit), then 'and N more'."""
+    lines = [f"- {escape_markdown(subject)} ([`{sha[:7]}`]({commit_url}/{sha}))" for sha, subject in entries]
+    if total > len(entries):
+        lines.append(f"- \u2026and {total - len(entries)} more: [all changes]({compare_url})")
+    return lines
+
+
+def commit_entries(*range_args, limit=COMMIT_CAP):
+    """(newest first [(sha, subject)], total) of the non-merge commits in a git range."""
+    for arg in range_args:
+        if not REVISION.fullmatch(arg):
+            raise PlanError(f"Unexpected revision {arg!r}")
+    total = int(git("rev-list", "--count", "--no-merges", *range_args, "--").stdout.strip())
+    out = git("log", "--no-merges", "-z", f"--max-count={limit}", "--format=%H%x1f%s", *range_args, "--").stdout
+    entries = []
+    for record in out.split("\0"):
+        sha, _, subject = record.strip("\n").partition("\x1f")
+        if SHA.match(sha):
+            entries.append((sha, subject))
+    return entries, total
+
+
+def have_commit(sha):
+    return bool(SHA.match(sha or "")) and git("cat-file", "-e", f"{sha}^{{commit}}", check=False).returncode == 0
+
+
+def ensure_commit(url, sha):
+    if SHA.match(sha or "") and not have_commit(sha):
+        git("fetch", "--no-tags", "--quiet", url, sha, check=False)
+    return have_commit(sha)
+
+
+def ensure_tag(url, tag):
+    """The commit of an upstream release tag (fetched when it is not here yet), or None."""
+    ref = f"refs/upstream/tags/{tag}"
+    found = git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False)
+    if found.returncode != 0:
+        git("fetch", "--no-tags", "--quiet", url, f"+refs/tags/{tag}:{ref}", check=False)
+        found = git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False)
+    return found.stdout.strip() if found.returncode == 0 else None
+
+
+def previous_release_version(version, tags):
+    """The newest release build (-mac tag) older than version, or None."""
+    older = [parsed[1] for parsed in map(parse_tag, tags)
+             if parsed and parsed[0] == "release" and version_key(parsed[1]) < version_key(version)]
+    return max(older, key=version_key) if older else None
+
+
+def previous_stable_tag(version, upstream_releases):
+    """Upstream's newest stable release tag older than version, or None."""
+    older = []
+    for release in upstream_releases:
+        match = UPSTREAM_TAG.match(release.get("tag_name", ""))
+        if match and not release.get("draft") and not release.get("prerelease") \
+                and version_key(match.group(1)) < version_key(version):
+            older.append((match.group(1), release["tag_name"]))
+    return max(older, key=lambda item: version_key(item[0]))[1] if older else None
+
+
+# Changelog sections
+
+def closes_fence(line, fence):
+    marker_line = FENCE.match(line)
+    return bool(marker_line and marker_line.group(1)[0] == fence[0] and len(marker_line.group(1)) >= len(fence)
+                and not line.strip().strip(fence[0]))
+
+
+def changelog_sections(text):
+    """[(version, [lines])]: each '## X.Y.Z' section of a changelog without its heading, up to the next
+    level-1 or level-2 heading. Exact versions only (2.0.1 is not 2.0.10). Fenced code is never a heading."""
+    sections, current, fence = [], None, None
+    for line in text.replace("\r\n", "\n").replace("\r", "\n").replace("\0", "").split("\n"):
+        if fence:
+            if closes_fence(line, fence):
+                fence = None
+        elif FENCE.match(line):
+            fence = FENCE.match(line).group(1)
+        elif line.startswith("# ") or line.startswith("## "):
+            match = VERSION_HEADING.match(line)
+            current = [] if match else None
+            if match:
+                sections.append((match.group(1), current))
+            continue
+        if current is not None:
+            current.append(line)
+    return sections
+
+
+def split_macos(lines):
+    """(upstream's lines, our '### macOS' lines) of one version's section."""
+    upstream, mac, fence = [], [], None
+    target = upstream
+    for line in lines:
+        if fence:
+            if closes_fence(line, fence):
+                fence = None
+        elif FENCE.match(line):
+            fence = FENCE.match(line).group(1)
+        elif MAC_HEADING.match(line):
+            target = mac
+            continue
+        elif re.match(r"^#{1,3}[ \t]", line):
+            target = upstream
+        target.append(line)
+    return trim_blank(upstream), trim_blank(mac)
+
+
+def trim_blank(lines):
+    lines = list(lines)
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    while lines and not lines[-1].strip():
+        lines.pop()
+    return lines
+
+
+class LinkContext:
+    """Where the links of a piece of changelog point: files of repo at ref.
+
+    kind_of(path): 'blob', 'tree', None when the path does not exist at ref, or '?' when that is unknown."""
+
+    def __init__(self, repo, ref, kind_of=None, page=CHANGELOG_PATH):
+        self.repo, self.ref, self.page = repo, ref, page
+        self.base_dir = posixpath.dirname(page)
+        self.kind_of = kind_of or (lambda path: "?")
+
+    def resolve(self, dest, image=False):
+        """An absolute URL, or None when the target cannot be resolved (the text stays, the link goes)."""
+        dest = dest.strip("<>")
+        scheme = re.match(r"^([A-Za-z][A-Za-z0-9+.-]*):", dest)
+        if scheme:
+            return dest if scheme.group(1).lower() in ("http", "https", "mailto") and " " not in dest else None
+        path, _, fragment = dest.partition("#")
+        if "?" in path:
+            return None
+        if not path:
+            path = posixpath.basename(self.page)
+        joined = path.lstrip("/") if path.startswith("/") else posixpath.join(self.base_dir, path)
+        norm = posixpath.normpath(joined)
+        if norm in (".", "..") or norm.startswith("../") or not re.fullmatch(r"[\w./@+~%=,-]+", norm):
+            return None
+        kind = self.kind_of(norm)
+        if kind is None:
+            return None
+        suffix = "#" + re.sub(r"[^A-Za-z0-9_.%-]", "", fragment) if fragment else ""
+        if image and kind != "tree":
+            return f"https://raw.githubusercontent.com/{self.repo}/{self.ref}/{norm}"
+        return f"https://github.com/{self.repo}/{'tree' if kind == 'tree' else 'blob'}/{self.ref}/{norm}{suffix}"
+
+
+def git_kind_of(ref):
+    """kind_of for a commit or tag ref of the local clone."""
+    def kind_of(path):
+        found = git("cat-file", "-t", f"{ref}:{path}", check=False)
+        if found.returncode == 0:
+            return "tree" if found.stdout.strip() == "tree" else "blob"
+        return None if git("rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}", check=False).returncode == 0 else "?"
+    return kind_of
+
+
+def render_inline(line, links, issues_url):
+    """Neutralize one line of changelog markdown: absolute links, no HTML, no mention, issue refs linked."""
+    stash = []
+
+    def keep(text):
+        stash.append(text)
+        return f"\0{len(stash) - 1}\0"
+
+    line = line.replace("\0", "")
+    line = re.sub(r"(`+)(.+?)\1", lambda m: keep(m.group(0)), line)
+
+    def link(match):
+        bang, text, dest, title = match.groups()
+        url = links.resolve(dest, image=bool(bang))
+        return keep(f"{bang}[{text}]({url}{title})") if url else text
+
+    line = LINK.sub(link, line)
+    line = re.sub(r"<(https?://[^\s<>]+)>", lambda m: keep(m.group(0)), line)
+    line = re.sub(r"<(?=[A-Za-z/!?])", "&lt;", line)
+    line = re.sub(r"@(?=[A-Za-z0-9])", "@" + ZWSP, line)
+    line = re.sub(r"(?i)\bGH-(?=\d)", "GH-" + ZWSP, line)
+    line = re.sub(r"([\w.-]+/[\w.-]+)#(?=\d)", lambda m: m.group(1) + "#" + ZWSP, line)
+    line = re.sub(r"(?<![\w&/#\\])#(\d+)\b", lambda m: keep(f"[#{m.group(1)}]({issues_url}/{m.group(1)})"), line)
+    while "\0" in line:
+        line = re.sub(r"\0(\d+)\0", lambda m: stash[int(m.group(1))], line)
+    return line
+
+
+def render_changelog(lines, links, issues_url, shift):
+    """Changelog lines for a release body: headings moved down by shift levels (at most h6), links
+    absolute, text neutralized. Fenced code stays as it is. Everything else is upstream's wording."""
+    out, fence = [], None
+    for line in lines:
+        line = line.replace("\0", "")
+        if fence:
+            if closes_fence(line, fence):
+                fence = None
+            out.append(line)
+            continue
+        if FENCE.match(line):
+            fence = FENCE.match(line).group(1)
+            out.append(line)
+            continue
+        heading = re.match(r"^(#{1,6})([ \t].*)$", line)
+        if heading:
+            line = "#" * min(6, len(heading.group(1)) + shift) + heading.group(2)
+        out.append(render_inline(line, links, issues_url))
+    return out
+
+
+def limit_lines(lines, budget, more):
+    """At most about budget characters, cut where a bullet, heading or paragraph starts (never inside
+    a code block), with the 'more' line added when something was left out."""
+    out, size, fence = [], 0, None
+    for line in lines:
+        start = (not line.strip()) or re.match(r"^(\s*[-*+] |#{1,6} |\d+\. )", line)
+        if size > budget and fence is None and start:
+            return out + ["", more]
+        if fence:
+            if closes_fence(line, fence):
+                fence = None
+        elif FENCE.match(line):
+            fence = FENCE.match(line).group(1)
+        out.append(line)
+        size += len(line) + 1
+    return out
+
+
+def fallback_commits(upstream_repo, version, previous_tag):
+    """Lines for when the changelog has no entry: upstream's commits since the previous release."""
+    site = f"https://github.com/{upstream_repo}"
+    lines = [f"Upstream's changelog has no entry for {version}, so this is the list of its commits. "
+             f"See also [upstream's release notes for v{version}]({site}/releases/tag/v{version})."]
+    if not previous_tag:
+        return lines
+    compare = f"{site}/compare/{previous_tag}...v{version}"
+    new, old = ensure_tag(site, f"v{version}"), ensure_tag(site, previous_tag)
+    lines += ["", f"Commits since {previous_tag} ([compare]({compare})):", ""]
+    if new and old and is_ancestor(old, new):
+        entries, total = commit_entries(f"{old}..{new}")
+        lines += commit_bullets(entries, total, f"{site}/commit", compare) if entries else ["No new commits."]
+    else:
+        lines.append(f"The list could not be made here. See the [comparison]({compare}).")
+    return lines
+
+
+def whats_new_release(repo, upstream_repo, version, source_sha, previous_release, previous_tag):
+    """The "What's new" section of an upstream release build, from the changelog at the built source:
+    upstream's part and, apart from it, our own '### macOS' entries. Versions that the fork skipped since
+    the previous release build are included, newest first."""
+    site = f"https://github.com/{upstream_repo}"
+    shown = git("show", f"{source_sha}:{CHANGELOG_PATH}", check=False)
+    sections = changelog_sections(shown.stdout) if shown.returncode == 0 else []
+    wanted = {}
+    for found, lines in sections:
+        if found in wanted or version_key(found) > version_key(version):
+            continue
+        if found == version or (previous_release is not None and version_key(found) > version_key(previous_release)):
+            wanted[found] = split_macos(lines)
+    ordered = sorted(wanted, key=version_key, reverse=True)
+    many = len(ordered) > 1
+    shift = 2 if many else 1
+    upstream_lines, mac_lines = [], []
+    for found in ordered:
+        theirs, ours = wanted[found]
+        tag = f"v{found}"
+        ensure_tag(site, tag)
+        if theirs:
+            upstream_lines += ([f"#### {found}", ""] if many else []) + render_changelog(
+                theirs, LinkContext(upstream_repo, tag, git_kind_of(f"refs/upstream/tags/{tag}")),
+                f"{site}/issues", shift) + [""]
+        if ours:
+            mac_lines += ([f"#### {found}", ""] if many else []) + render_changelog(
+                ours, LinkContext(repo, source_sha, git_kind_of(source_sha)), f"{repo_url(repo)}/issues", shift) + [""]
+    out = ["## What's new", "", "### Upstream changes", ""]
+    changelog_url = f"{site}/blob/v{version}/{CHANGELOG_PATH}"
+    releases = ", ".join(f"[v{found}]({site}/releases/tag/v{found})" for found in ordered or [version])
+    if version in wanted and wanted[version][0]:
+        out += [f"From [upstream's changelog at v{version}]({changelog_url}). Upstream's release notes: {releases}.", ""]
+        out += limit_lines(trim_blank(upstream_lines), WHATS_NEW_BUDGET - 12000,
+                           f"_The list continues in [upstream's changelog]({changelog_url})._")
+    else:
+        out += fallback_commits(upstream_repo, version, previous_tag)
+    if trim_blank(mac_lines):
+        out += ["", "### Mac app changes", ""]
+        out += limit_lines(trim_blank(mac_lines), 8000,
+                           f"_The list continues in [the changelog]({repo_url(repo)}/blob/{source_sha}/{CHANGELOG_PATH})._")
+    return "\n".join(out) + "\n"
+
+
+def repo_url(repo):
+    return f"https://github.com/{repo}"
+
+
+def whats_new_main(repo, upstream_repo, upstream_sha, app_sha, upstream_tag, previous, previous_app):
+    """The "What's new" section of a pre-release: upstream commits since the newest earlier pre-release
+    (or the latest upstream release), and the Mac app's own commits since that build."""
+    site = f"https://github.com/{upstream_repo}"
+    release_commit = ensure_tag(site, upstream_tag)
+    if previous and release_commit and ensure_commit(site, previous) and is_ancestor(previous, release_commit):
+        previous = None  # nothing since the release: count from the release
+    since = previous or release_commit
+    label = "the previous pre-release" if previous else f"upstream release {upstream_tag}"
+    compare = f"{site}/compare/{previous or upstream_tag}...{upstream_sha}"
+    out = ["## What's new", "", "### Upstream changes", "",
+           f"Upstream commits since {label} ([compare]({compare})):", ""]
+    entries = None
+    if since and ensure_commit(site, since) and ensure_commit(site, upstream_sha) and is_ancestor(since, upstream_sha):
+        entries, total = commit_entries(f"{since}..{upstream_sha}")
+    if entries is None:
+        out.append(f"The list could not be made here. See the [comparison]({compare}).")
+    elif not entries:
+        out.append("No new upstream commits.")
+    else:
+        out += commit_bullets(entries, total, f"{site}/commit", compare)
+    if previous_app and previous_app != app_sha and have_commit(previous_app) and have_commit(app_sha) \
+            and have_commit(upstream_sha) and is_ancestor(previous_app, app_sha):
+        mine, total = commit_entries(f"{previous_app}..{app_sha}", f"^{upstream_sha}")
+        if mine:
+            compare_app = f"{repo_url(repo)}/compare/{previous_app}...{app_sha}"
+            out += ["", "### Mac app changes", "",
+                    f"Changes to the Mac app since the previous pre-release ([compare]({compare_app})):", ""]
+            out += commit_bullets(mine, total, f"{repo_url(repo)}/commit", compare_app)
+    return "\n".join(out) + "\n"
+
+
+def whats_new_text(kind, repo, upstream_repo, version, upstream_sha, app_sha, source_sha, upstream_tag="",
+                   previous="", previous_app="", previous_release="", previous_tag=""):
+    """The "What's new" section for the notes and for the run summary. It never fails the run: when it
+    cannot be made it says where to look instead."""
+    try:
+        if kind == "main":
+            text = whats_new_main(repo, upstream_repo, upstream_sha, app_sha, upstream_tag or f"v{version}",
+                                  previous or None, previous_app or None)
+        else:
+            text = whats_new_release(repo, upstream_repo, version, source_sha, previous_release or None,
+                                     previous_tag or None)
+    except (PlanError, ValueError, OSError) as error:
+        print(f"warning: the list of changes could not be made: {clean_text(str(error), 300)}", file=sys.stderr)
+        text = "## What's new\n\nThe list of changes could not be made. See the links above.\n"
+    if len(text) > WHATS_NEW_BUDGET:
+        text = text[:WHATS_NEW_BUDGET].rsplit("\n", 1)[0] + "\n\n_The rest is left out._\n"
+    return text
+
+
+def workflow_difference(upstream_sha, source_sha):
+    """One sentence on how the source's workflow files differ from upstream's, or ''."""
+    if not (have_commit(upstream_sha) and have_commit(source_sha)) or upstream_sha == source_sha:
+        return ""
+    names = git("diff", "--name-only", "-z", upstream_sha, source_sha, "--", WORKFLOW_DIR, check=False).stdout
+    changed = sorted(name.removeprefix(WORKFLOW_DIR + "/") for name in names.split("\0") if name)
+    if not changed:
+        return ""
+    shown = ", ".join("`" + clean_text(name, 80).replace("`", "'") + "`" for name in changed[:10])
+    more = f" and {len(changed) - 10} more" if len(changed) > 10 else ""
+    return ("The workflow files in the source (`.github/workflows`) are this fork's, not upstream's. They differ in: "
+            f"{shown}{more}.")
+
+
+# --- is mac-app's workflow folder still the run's? ---------------------------------------------
+
+def workflows_differ(remote_entries, local_listing):
+    """Whether mac-app's current .github/workflows differs from the run's.
+
+    remote_entries: the REST contents listing of the folder ([{name, sha}], [] if it is gone).
+    local_listing: `git ls-tree` output of the run's folder."""
+    remote = sorted((entry["name"], entry["sha"]) for entry in remote_entries)
+    local = sorted((line.split("\t", 1)[1], line.split()[2]) for line in local_listing.splitlines() if "\t" in line)
+    return remote != local
+
+
+def cmd_check_workflows(args):
+    listing = git("ls-tree", f"{args.app_sha}:{WORKFLOW_DIR}", check=False)
+    local = listing.stdout if listing.returncode == 0 else ""
+    remote = gh_json_or_none(f"repos/{args.repo}/contents/{WORKFLOW_DIR}?ref={BRANCH}") or []
+    if not isinstance(remote, list):
+        raise PlanError(f"{WORKFLOW_DIR} on {BRANCH} is not a folder")
+    if workflows_differ(remote, local):
+        raise PlanError(f"{BRANCH}'s workflow files changed since this run was started; start a new one. GitHub only lets "
+                        f"the workflow token push a tag whose workflow files exist unchanged on a branch.")
+    print(f"The workflow files of {BRANCH} are those of this run ({args.app_sha[:10]})")
+
+
+def whats_new_from(args, context):
+    return whats_new_text(args.kind, args.repo, args.upstream_repo, args.version, args.upstream_sha, args.app_sha,
+                          args.source_sha, args.upstream_tag, context["previous_upstream"], context["previous_app"],
+                          context["previous_release"], context["previous_tag"])
+
+
+def check_shas(args, names):
+    for name in names:
+        if not SHA.match(getattr(args, name) or ""):
             raise PlanError(f"{name} must be a full lowercase commit hash")
+
+
+def cmd_notes(args):
+    check_shas(args, ("upstream_sha", "app_sha", "source_sha"))
+    context = {"previous_upstream": args.previous, "previous_app": args.previous_app,
+               "previous_release": args.previous_release, "previous_tag": args.previous_tag}
+    text = whats_new_from(args, context)
+    note = workflow_difference(args.upstream_sha, args.source_sha) if args.source_kind != "existing" else ""
     notes = build_notes(args.kind, args.repo, args.upstream_repo, args.version, args.upstream_sha, args.app_sha,
-                        args.min_os, args.previous or None, args.source_sha, args.app_version or None,
-                        args.source_kind)
+                        args.min_os, args.previous or None, args.source_sha, args.source_kind, text, note,
+                        args.upstream_tag or None)
+    if len(notes) > BODY_LIMIT:
+        raise PlanError(f"The release notes are {len(notes)} characters long, more than GitHub allows")
     Path(args.output).write_text(notes, encoding="utf-8")
+
+
+def cmd_whats_new(args):
+    """The 'What's new' section for the run summary: the same text the release notes get."""
+    check_shas(args, ("upstream_sha", "app_sha", "source_sha"))
+    _, _, context = release_context(args.repo, args.upstream_repo, args.kind, args.version)
+    write_summary(whats_new_from(args, context))
 
 
 def parser():
@@ -796,11 +1307,13 @@ def parser():
     number.add_argument("--repo", required=True)
     number.add_argument("--kind", required=True, choices=["release", "main"])
     number.add_argument("--version", required=True)
+    number.add_argument("--upstream-repo", default="orion2re/orion2re")
     merge = sub.add_parser("merge")
     merge.add_argument("--app-sha", required=True)
     merge.add_argument("--upstream-sha", required=True)
     merge.add_argument("--upstream-repo", default="orion2re/orion2re")
     merge.add_argument("--date", required=True, help="unix timestamp for the commit")
+    merge.add_argument("--version", default="", help="VERSION the merged source must have (the pre-release's number)")
     verify = sub.add_parser("verify-merge")
     verify.add_argument("--app-sha", required=True)
     verify.add_argument("--upstream-sha", required=True)
@@ -809,9 +1322,20 @@ def parser():
     for name in ("kind", "repo", "version", "upstream-sha", "app-sha", "min-os", "source-sha", "output"):
         notes.add_argument(f"--{name}", required=True)
     notes.add_argument("--upstream-repo", default="orion2re/orion2re")
-    notes.add_argument("--previous", default="")
-    notes.add_argument("--app-version", default="")
+    notes.add_argument("--previous", default="", help="pre-release: upstream commit of the newest earlier one")
+    notes.add_argument("--previous-app", default="", help="pre-release: mac-app commit of the newest earlier one")
+    notes.add_argument("--previous-release", default="", help="release: version of the previous release build")
+    notes.add_argument("--previous-tag", default="", help="release: upstream's previous stable release tag")
+    notes.add_argument("--upstream-tag", default="", help="pre-release: upstream's latest release tag")
     notes.add_argument("--source-kind", default="existing", choices=["existing", "derived", "merge"])
+    news = sub.add_parser("whats-new")
+    for name in ("kind", "repo", "version", "upstream-sha", "app-sha", "source-sha"):
+        news.add_argument(f"--{name}", required=True)
+    news.add_argument("--upstream-repo", default="orion2re/orion2re")
+    news.add_argument("--upstream-tag", default="")
+    check_flows = sub.add_parser("check-workflows")
+    check_flows.add_argument("--repo", required=True)
+    check_flows.add_argument("--app-sha", required=True)
     derive = sub.add_parser("derive")
     derive.add_argument("--app-sha", required=True)
     derive.add_argument("--tag-sha", required=True)
@@ -821,6 +1345,7 @@ def parser():
     check = sub.add_parser("verify-derived")
     check.add_argument("--tag-sha", required=True)
     check.add_argument("--version", required=True)
+    check.add_argument("--app-sha", required=True)
     check.add_argument("--commit", required=True)
     bundle = sub.add_parser("bundle")
     bundle.add_argument("--output", required=True)
@@ -831,7 +1356,8 @@ def main(argv=None):
     args = parser().parse_args(argv)
     handlers = {"plan": cmd_plan, "next-number": cmd_next_number, "merge": cmd_merge,
                 "verify-merge": cmd_verify_merge, "notes": cmd_notes, "derive": cmd_derive,
-                "verify-derived": cmd_verify_derived, "bundle": cmd_bundle}
+                "verify-derived": cmd_verify_derived, "bundle": cmd_bundle,
+                "whats-new": cmd_whats_new, "check-workflows": cmd_check_workflows}
     try:
         handlers[args.command](args)
     except PlanError as error:
