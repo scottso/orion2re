@@ -481,7 +481,7 @@ jobs:
             --version "$VERSION" --upstream-sha "${UPSTREAM_SHA}" --app-sha "$APP_SHA" --min-os "$MIN_OS" \
             --previous "$previous" --source-sha "$COMMIT" --app-version "$APP_VERSION" --output notes.md
           # The tag is the source: it points at the commit that was built.
-          header=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64)
+          header=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
           pushed=false
           trap '[[ "$pushed" != true ]] || git -c "http.https://github.com/.extraheader=Authorization: basic $header" push --quiet origin ":refs/tags/$TAG" || true' ERR
           git -c "http.https://github.com/.extraheader=Authorization: basic $header" push --quiet origin "$COMMIT:refs/tags/$TAG"
