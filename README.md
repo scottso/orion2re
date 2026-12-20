@@ -13,7 +13,7 @@ This is an unofficial fork of [orion2re/orion2re](https://github.com/orion2re/or
 **Downloads:** [github.com/scottso/orion2re/releases](https://github.com/scottso/orion2re/releases).
 `vX.Y.Z-mac` is upstream's release X.Y.Z plus the Mac app. `vX.Y.Z-main.N` is a development build (pre-release) of upstream's `main` since that release.
 
-**Problems:** report problems with the Mac app or its downloads [here](https://github.com/scottso/orion2re/issues), and problems with the game itself to [upstream](https://github.com/orion2re/orion2re/issues). If you are not sure, report it here.
+**Issues:** this fork only takes [issues](https://github.com/scottso/orion2re/issues) about the standalone macOS app. Report everything else, including problems with the game itself, [upstream](https://github.com/orion2re/orion2re/issues).
 
 ---
 
