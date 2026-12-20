@@ -1,3 +1,22 @@
+## About this fork
+
+This is an unofficial fork of [orion2re/orion2re](https://github.com/orion2re/orion2re) that adds a standalone macOS app. It is not made or endorsed by the upstream project. For Windows, Linux, and the regular Mac version, use upstream.
+
+**What is different**
+- A self-contained `Orion2 Redone.app` that holds its own data. It finds an existing GOG or Steam copy of the original game, or asks for the folder, and can copy your existing saves.
+- Saves and settings are kept in your Library folder. The app never copies anything into the game folder.
+- Releases are a signed and notarized DMG for Apple Silicon, macOS 15 or later.
+- You still need the original game files. They are not included.
+
+**How it relates to upstream:** the default branch, `mac-app`, has all of upstream's `main` plus the changes offered upstream in [PR #66](https://github.com/orion2re/orion2re/pull/66) and [PR #67](https://github.com/orion2re/orion2re/pull/67), which are still open.
+
+**Downloads:** [github.com/scottso/orion2re/releases](https://github.com/scottso/orion2re/releases).
+`vX.Y.Z-mac` is upstream's release X.Y.Z plus the Mac app. `vX.Y.Z-main.N` is a development build (pre-release) of upstream's `main` since that release.
+
+**Problems:** report game problems to [upstream](https://github.com/orion2re/orion2re/issues). Issues are not enabled on this fork.
+
+---
+
 # orion2re
 
 This project is a restoration effort for the Master of Orion II game engine. Check our [documentation portal](https://moo2mod.com/redone/doc/) too.
