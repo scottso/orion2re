@@ -84,12 +84,41 @@ The app is created as `Orion2 Redone.app` in the `standalone/` folder inside the
 
 ### Releasing the signed standalone macOS app
 
-Maintainers can build, sign, notarize, and publish the app with the **Release standalone macOS app** workflow. It runs only when started by hand from the Actions tab. Choose the branch to build, then fill in the inputs:
+Maintainers build, sign, notarize, and publish the app as a disk image with the **Release standalone macOS app** workflow. It always runs on the `mac-app` branch, which must stay the repository's default branch because scheduled runs only start from the default branch. There are two kinds of build.
 
-- `version` is the release version, for example `2.0.3`. The release is tagged `v<version>-mac`. The run stops if that tag or release already exists.
-- `dry_run` is on by default. A dry run keeps the ad-hoc signature, uploads the zip and an ad-hoc disk image as workflow artifacts, uses no secrets, and publishes nothing. Turn it off to sign and publish.
+**Release builds** follow upstream's stable releases. Version 2.0.3, for example, is exactly upstream's 2.0.3 plus the standalone app code, published as `v2.0.3-mac` and marked Latest. Start one by hand from the Actions tab: set `kind` to `release` and `version` to `2.0.3`. It takes its source from the branch `release/2.0.3` and needs no approval. The run stops if the tag or release already exists, if upstream has no stable release `v2.0.3`, or if the branch does not contain upstream's tag.
 
-A real run uses the repository environment named `signing`. Add these secrets to that environment: `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `APPLE_TEAM_ID`, `NOTARY_KEY_P8_BASE64`, `NOTARY_KEY_ID`, and `NOTARY_ISSUER_ID`. The certificate must be a Developer ID Application certificate for that team. The workflow signs with the hardened runtime, notarizes with Apple, staples the ticket, then puts the app and an Applications shortcut in a disk image (`Orion2-Redone-<version>-macos-arm64.dmg`). It signs, notarizes, and staples the image too, and attaches it and its `.sha256` file to the release. Users open the image and drag the app to Applications.
+To prepare the branch for a new upstream release `X.Y.Z`, start from upstream's tag and apply the app code:
+
+```sh
+git fetch origin --tags
+git switch -c release/X.Y.Z vX.Y.Z
+git merge --no-commit --no-ff mac-app   # or cherry-pick or apply the diff origin/main..mac-app
+# resolve conflicts, keep VERSION at X.Y.Z, leave .github/workflows/release-macos-app.yml out
+git commit -S
+git push <fork> release/X.Y.Z
+```
+
+The branch must contain no upstream code newer than `vX.Y.Z`. Its `VERSION` file must say `X.Y.Z`. The release is tagged on that branch's commit, so the tag is the exact source that was built.
+
+**Main builds** follow upstream's `main` branch, once a day at 10:30 PM UTC-5 (11:30 PM during daylight saving time; GitHub can start scheduled runs late). They are tagged `v<latest upstream release>-main.<N>`, for example `v2.0.3-main.0`, `v2.0.3-main.1`, and published as pre-releases that are never marked Latest. The number starts at 0 for each new upstream release and always moves up. The source is `mac-app` merged with upstream `main` at that moment. The app inside may show upstream's next version number, because `VERSION` on upstream `main` is ahead of the last release. A main build happens only when upstream `main` has a commit that no published main build has. Several new commits make one build. A manual start with `kind` set to `main` also builds when `mac-app` has changed since the last main build.
+
+Main builds only happen with your approval. The daily check costs nothing and uses no secrets. When it finds something to build, it checks that upstream `main` merges into `mac-app` without conflicts outside the workflow files, and opens a run that waits for approval. The run's summary lists the new upstream commits and the proposed tag. Nothing is built, signed, or published until the reviewer approves it, and then no second approval is needed. A newer upstream commit cancels a request that is still waiting. A run that has been approved is never cancelled. If a request is rejected, expires, or fails, the same upstream commit is not asked about again until a newer commit arrives or someone starts the workflow by hand. GitHub fails a run that is not approved within 35 days. The final tag number is decided when the release is published, so a long wait cannot clash with another release.
+
+The merge is made in the workflow as a commit by `github-actions[bot]` and is published as the tag of the release, so the tag holds the exact source that was built. The merge takes `.github/workflows` from `mac-app` and ignores upstream's changes to workflow files; any other conflict stops the run and nothing is published. If `mac-app` already contains the upstream commit, the build is of `mac-app` itself.
+
+A dry run (`dry_run`, on by default for manual starts) builds the app and an ad-hoc disk image, uploads the image as a workflow artifact, and publishes nothing. It uses no secrets and needs no approval.
+
+Both kinds run the packaging and build-tool tests and the full ASan test suite before anything is signed. A failing test or merge stops the run, and nothing is published.
+
+Set up in the repository settings, once:
+
+- Environment `signing`: restrict deployment branches to `mac-app` and add these secrets: `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `APPLE_TEAM_ID`, `NOTARY_KEY_P8_BASE64`, `NOTARY_KEY_ID`, and `NOTARY_ISSUER_ID`. The certificate must be a Developer ID Application certificate for that team.
+- Environment `main-release`: no secrets. Add yourself as a required reviewer, leave self-review allowed, and restrict deployment branches to the selected branch `mac-app`. A main build stops with an error if the environment is missing, has no required reviewer, or allows other branches, because GitHub would otherwise create it or skip the wait without any warning.
+
+The workflow signs with the hardened runtime, notarizes with Apple, staples the ticket, then puts the app and an Applications shortcut in a disk image (`Orion2-Redone-<version>-macos-arm64.dmg`). It signs, notarizes, and staples the image too, and attaches it and its `.sha256` file to the release. Users open the image and drag the app to Applications. The signing job only uses scripts and disk image files from the workflow's own commit on `mac-app`, never from the source it builds, and the jobs that build source have no secrets and a read-only token.
+
+The release notes say which kind of build it is, the exact upstream version and commit, and a link to what changed since the previous build.
 
 The image window (background text, arrow, and icon positions) comes from the committed files `tools/dmg/background.tiff` and `tools/dmg/DS_Store`. To change it, edit and run `tools/dmg/make_layout.py` on a Mac, as described in that script, and commit the two files it writes. The workflow never runs that script.
 
