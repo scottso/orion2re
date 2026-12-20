@@ -1,0 +1,206 @@
+name: Release standalone macOS app
+
+# Manual only. Builds the standalone Apple Silicon app and, unless dry_run is
+# set, signs, notarizes and publishes it as a release named v<version>-mac.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version without a leading v, for example 2.0.3 (tag: v<version>-mac)'
+        required: true
+        type: string
+      dry_run:
+        description: 'Dry run: ad hoc signature, upload the zip as an artifact, no secrets, no release'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-macos-app
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build standalone macOS app
+    runs-on: macos-15
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      sha256: ${{ steps.zip.outputs.sha256 }}
+      zip-name: ${{ steps.zip.outputs.name }}
+    env:
+      VERSION: ${{ inputs.version }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      GH_TOKEN: ${{ github.token }}
+      # Never bundle or look at a local game folder.
+      ORION2RE_GAME_DIR: ''
+      SDL_VIDEODRIVER: dummy
+      SDL_AUDIODRIVER: dummy
+    steps:
+      - name: Check the version and the release name
+        id: check
+        run: |
+          re='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          if [[ ! "$VERSION" =~ $re ]]; then
+            echo "Version '$VERSION' must look like 2.0.3 (major.minor.patch, no leading v or zeroes)" >&2
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$DRY_RUN" != true ]]; then
+            tag="v$VERSION-mac"
+            if [[ -n "$(git ls-remote --tags "https://github.com/$GITHUB_REPOSITORY" "refs/tags/$tag")" ]] ||
+               gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              echo "Tag or release $tag already exists; nothing will be replaced" >&2
+              exit 1
+            fi
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          submodules: recursive
+          persist-credentials: false
+      - name: Set up Apple Clang ARM64
+        run: |
+          test "$(uname -m)" = arm64
+          command -v ninja >/dev/null || brew install ninja
+          echo 'CC=/usr/bin/clang' >> "$GITHUB_ENV"
+          echo 'CXX=/usr/bin/clang++' >> "$GITHUB_ENV"
+      - name: Packaging regression tests
+        run: python3 -m unittest discover -s tests/packaging -v
+      - name: Build-tool regression tests
+        run: python3 -m unittest discover -s tests/build_tools -v
+      - name: Configure macOS Release
+        run: cmake --preset osx-release
+      - name: Build standalone macOS app
+        run: cmake --build --preset osx-release --target orion2re-standalone-app --parallel
+      - name: Verify the app
+        run: |
+          app='out/build/Darwin/osx-release/standalone/Orion2 Redone.app'
+          tools/sign_macos_app.sh verify-contents "$app"
+          codesign --verify --strict --deep "$app"
+      - name: Zip the app
+        id: zip
+        run: |
+          name="Orion2-Redone-$VERSION-macos-arm64.zip"
+          mkdir -p dist
+          ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl \
+            'out/build/Darwin/osx-release/standalone/Orion2 Redone.app' "dist/$name"
+          tools/sign_macos_app.sh check-zip "dist/$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(shasum -a 256 "dist/$name" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: macos-app-${{ inputs.version }}
+          path: dist/${{ steps.zip.outputs.name }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
+
+  sign:
+    name: Sign, notarize and release
+    needs: build
+    if: ${{ !inputs.dry_run }}
+    runs-on: macos-15
+    timeout-minutes: 60
+    environment: signing
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      ZIP_NAME: ${{ needs.build.outputs.zip-name }}
+      EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # Only the signing script and the verifier are used from the checkout.
+      # Nothing from the project is built or run, and the app is never launched.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Check the signing secrets
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: |
+          tools/sign_macos_app.sh require-env MACOS_CERT_P12_BASE64 MACOS_CERT_PASSWORD \
+            APPLE_TEAM_ID NOTARY_KEY_P8_BASE64 NOTARY_KEY_ID NOTARY_ISSUER_ID
+      - name: Check that the release does not exist yet
+        run: |
+          tag="v$VERSION-mac"
+          if [[ -n "$(git ls-remote --tags "https://github.com/$GITHUB_REPOSITORY" "refs/tags/$tag")" ]] ||
+             gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Tag or release $tag already exists; nothing will be replaced" >&2
+            exit 1
+          fi
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: macos-app-${{ needs.build.outputs.version }}
+          path: input
+          skip-decompress: true
+      - name: Verify the downloaded zip and unpack it
+        run: |
+          actual=$(shasum -a 256 "input/$ZIP_NAME" | cut -d' ' -f1)
+          if [[ "$actual" != "$EXPECTED_SHA256" ]]; then
+            echo "SHA-256 mismatch: expected $EXPECTED_SHA256, got $actual" >&2
+            exit 1
+          fi
+          mkdir work
+          ditto -x -k "input/$ZIP_NAME" work
+          tools/sign_macos_app.sh verify-contents 'work/Orion2 Redone.app'
+      - name: Import the certificate into a temporary keychain
+        env:
+          MACOS_CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+          MACOS_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          echo "KEYCHAIN_PATH=$RUNNER_TEMP/release-signing.keychain-db" >> "$GITHUB_ENV"
+          KEYCHAIN_PATH="$RUNNER_TEMP/release-signing.keychain-db" tools/sign_macos_app.sh keychain
+      - name: Sign with the hardened runtime
+        run: tools/sign_macos_app.sh sign 'work/Orion2 Redone.app'
+      - name: Notarize and staple
+        env:
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: tools/sign_macos_app.sh notarize 'work/Orion2 Redone.app'
+      - name: Zip and re-verify the signed app
+        run: |
+          mkdir dist
+          ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl \
+            'work/Orion2 Redone.app' "dist/$ZIP_NAME"
+          tools/sign_macos_app.sh check-zip "dist/$ZIP_NAME" signed
+          (cd dist && shasum -a 256 "$ZIP_NAME" > "$ZIP_NAME.sha256")
+          cat "dist/$ZIP_NAME.sha256"
+      - name: Publish the release
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          min_os=$(tools/sign_macos_app.sh min-os 'work/Orion2 Redone.app')
+          [[ -n "$min_os" ]] || { echo 'Could not read the minimum macOS version' >&2; exit 1; }
+          cat > notes.md <<NOTES
+          Unofficial build of Orion2 Redone with changes. It is not made or endorsed by the upstream project.
+
+          - You need your own original Master of Orion II game files. They are not included.
+          - Apple Silicon Macs only.
+          - Requires macOS $min_os or later.
+          - Signed with a Developer ID and notarized by Apple.
+
+          Source commit: https://github.com/$GITHUB_REPOSITORY/commit/$SOURCE_SHA
+
+          Upstream project (GPL source): https://github.com/orion2re/orion2re
+          NOTES
+          gh release create "v$VERSION-mac" --repo "$GITHUB_REPOSITORY" \
+            --target "$SOURCE_SHA" --latest=false \
+            --title "Orion2 Redone $VERSION for macOS (unofficial)" \
+            --notes-file notes.md \
+            "dist/$ZIP_NAME" "dist/$ZIP_NAME.sha256"
+      - name: Remove the temporary keychain
+        if: always()
+        run: tools/sign_macos_app.sh cleanup

@@ -82,6 +82,15 @@ cmake --build --preset osx-release --target orion2re-standalone-app --parallel
 
 The app is created as `Orion2 Redone.app` in the `standalone/` folder inside the build folder. It needs Python 3 at build time. The build never copies anything into a game folder, and `ORION2RE_GAME_DIR` is ignored on macOS. The build also gives the app an ad-hoc signature.
 
+### Releasing the signed standalone macOS app
+
+Maintainers can build, sign, notarize, and publish the app with the **Release standalone macOS app** workflow. It runs only when started by hand from the Actions tab. Choose the branch to build, then fill in the inputs:
+
+- `version` is the release version, for example `2.0.3`. The release is tagged `v<version>-mac`. The run stops if that tag or release already exists.
+- `dry_run` is on by default. A dry run keeps the ad-hoc signature, uploads the zip as a workflow artifact, uses no secrets, and publishes nothing. Turn it off to sign and publish.
+
+A real run uses the repository environment named `signing`. Add these secrets to that environment: `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `APPLE_TEAM_ID`, `NOTARY_KEY_P8_BASE64`, `NOTARY_KEY_ID`, and `NOTARY_ISSUER_ID`. The certificate must be a Developer ID Application certificate for that team. The workflow signs with the hardened runtime, notarizes with Apple, staples the ticket, and attaches the zip and its `.sha256` file to the release.
+
 ## XDG mode on Linux
 
 XDG mode is selected when:
