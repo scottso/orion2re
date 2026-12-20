@@ -7,9 +7,31 @@ BUNDLE_ID=org.orion2re.game
 tools_dir=$(cd "$(dirname "$0")" && pwd)
 # Every temporary file, including key material, lives here and is removed on exit.
 work_root=$(mktemp -d)
-trap 'rm -rf "$work_root"' EXIT
+mounted=""
+cleanup_on_exit() {
+    [ -z "$mounted" ] || detach_retry "$mounted" || true
+    rm -rf "$work_root"
+}
+trap cleanup_on_exit EXIT
 
 die() { echo "error: $*" >&2; exit 1; }
+
+# retry COMMAND...: hdiutil often reports "Resource busy" on runners.
+retry() {
+    local attempt
+    for attempt in 1 2 3 4 5; do
+        "$@" && return 0
+        echo "attempt $attempt of '$1 $2' failed; retrying" >&2
+        sleep 3
+    done
+    return 1
+}
+
+detach_retry() {
+    local mp=$1
+    mounted=""
+    retry hdiutil detach "$mp" || hdiutil detach -force "$mp"
+}
 
 # require-env NAME...: fail early, naming every missing variable.
 cmd_require_env() {
@@ -86,14 +108,21 @@ cmd_sign() {
     codesign --verify --strict --deep --verbose=2 "$1"
 }
 
-# notarize APP: needs NOTARY_KEY_P8_BASE64, NOTARY_KEY_ID, NOTARY_ISSUER_ID. Staples on success.
+# notarize APP|DMG: needs NOTARY_KEY_P8_BASE64, NOTARY_KEY_ID, NOTARY_ISSUER_ID. Staples on success.
 cmd_notarize() {
     cmd_require_env NOTARY_KEY_P8_BASE64 NOTARY_KEY_ID NOTARY_ISSUER_ID
-    local app=$1 scratch id status
+    local app=$1 scratch id status submit
     scratch=$(mktemp -d "$work_root/XXXXXX")
     ( umask 077; printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$scratch/key.p8" )
-    ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl "$app" "$scratch/submit.zip"
-    xcrun notarytool submit "$scratch/submit.zip" --key "$scratch/key.p8" \
+    submit=$app
+    case $app in
+        *.dmg) ;;
+        *)
+            submit="$scratch/submit.zip"
+            ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl "$app" "$submit"
+            ;;
+    esac
+    xcrun notarytool submit "$submit" --key "$scratch/key.p8" \
         --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
         --wait --output-format json > "$scratch/result.json" || true
     cat "$scratch/result.json"
@@ -108,13 +137,9 @@ cmd_notarize() {
     xcrun stapler validate "$app"
 }
 
-# check-zip ZIP [signed]: unzip into a fresh folder and verify the result.
-cmd_check_zip() {
-    local zip=$1 mode=${2:-adhoc} scratch app details
-    scratch=$(mktemp -d "$work_root/XXXXXX")
-    ditto -x -k "$zip" "$scratch"
-    app="$scratch/Orion2 Redone.app"
-    [ -d "$app" ] || die "the zip does not contain 'Orion2 Redone.app'"
+# check_app APP [signed]: the full checks on an app bundle.
+check_app() {
+    local app=$1 mode=${2:-adhoc} details
     cmd_verify_contents "$app"
     codesign --verify --strict --deep --verbose=2 "$app"
     if [ "$mode" = signed ]; then
@@ -126,6 +151,74 @@ cmd_check_zip() {
         case $details in *"Identifier=$BUNDLE_ID"*) ;; *) die "unexpected bundle identifier" ;; esac
         case $details in *"flags="*"runtime"*) ;; *) die "hardened runtime is missing" ;; esac
     fi
+}
+
+# check-zip ZIP: unzip into a fresh folder and verify the app.
+cmd_check_zip() {
+    local scratch app
+    scratch=$(mktemp -d "$work_root/XXXXXX")
+    ditto -x -k "$1" "$scratch"
+    app="$scratch/Orion2 Redone.app"
+    [ -d "$app" ] || die "the zip does not contain 'Orion2 Redone.app'"
+    check_app "$app"
+}
+
+# make-dmg APP DMG: the app, an Applications shortcut, and the committed window
+# layout (tools/dmg). HFS+ is read by every macOS version and keeps this small
+# image simple; UDZO is the widely read compressed format.
+cmd_make_dmg() {
+    local app=$1 dmg=$2 stage
+    [ -d "$app" ] || die "no such app: $app"
+    stage=$(mktemp -d "$work_root/XXXXXX")
+    ditto --norsrc --noextattr --noqtn --noacl "$app" "$stage/Orion2 Redone.app"
+    ln -s /Applications "$stage/Applications"
+    mkdir "$stage/.background"
+    cp "$tools_dir/dmg/background.tiff" "$stage/.background/background.tiff"
+    cp "$tools_dir/dmg/DS_Store" "$stage/.DS_Store"
+    rm -f "$dmg"
+    retry hdiutil create -volname "Orion2 Redone" -srcfolder "$stage" -fs HFS+ -format UDZO -ov "$dmg"
+}
+
+# sign-dmg DMG: needs KEYCHAIN_PATH and CODESIGN_IDENTITY.
+cmd_sign_dmg() {
+    cmd_require_env KEYCHAIN_PATH CODESIGN_IDENTITY
+    codesign --force --timestamp --keychain "$KEYCHAIN_PATH" --sign "$CODESIGN_IDENTITY" "$1"
+}
+
+# Runs in a subshell with errexit on, with the image mounted at $1.
+check_mounted_dmg() {
+    local mp=$1 mode=$2 listing
+    # shellcheck disable=SC2012
+    listing=$(ls -A "$mp" | LC_ALL=C sort)
+    [ "$listing" = "$(printf '.DS_Store\n.background\nApplications\nOrion2 Redone.app')" ] ||
+        die "unexpected disk image contents: $(printf '%s' "$listing" | tr '\n' '|')"
+    [ "$(ls -A "$mp/.background")" = background.tiff ] || die "unexpected contents of .background"
+    [ -L "$mp/Applications" ] && [ "$(readlink "$mp/Applications")" = /Applications ] ||
+        die "Applications is not a symlink to /Applications"
+    [ -d "$mp/Orion2 Redone.app" ] && [ ! -L "$mp/Orion2 Redone.app" ] || die "the app is missing or a symlink"
+    check_app "$mp/Orion2 Redone.app" "$mode"
+}
+
+# check-dmg DMG [signed]: verify the image, then mount it read-only and check what users get.
+cmd_check_dmg() {
+    local dmg=$1 mode=${2:-adhoc} mp details rc
+    hdiutil verify "$dmg"
+    if [ "$mode" = signed ]; then
+        codesign --verify --verbose=2 "$dmg"
+        xcrun stapler validate "$dmg"
+        details=$(spctl -a -t open --context context:primary-signature -vv "$dmg" 2>&1) || { echo "$details" >&2; die "spctl rejected the disk image"; }
+        echo "$details"
+        case $details in *"source=Notarized Developer ID"*) ;; *) die "spctl did not report a notarized Developer ID for the disk image" ;; esac
+    fi
+    mp=$(mktemp -d "$work_root/XXXXXX")
+    retry hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mp" "$dmg"
+    mounted=$mp
+    set +e
+    ( set -e; check_mounted_dmg "$mp" "$mode" )
+    rc=$?
+    set -e
+    detach_retry "$mp"
+    [ "$rc" = 0 ] || die "the disk image checks failed"
 }
 
 # cleanup: always safe to run; removes the keychain.
@@ -140,7 +233,7 @@ cmd_cleanup() {
 }
 
 command=${1:-}
-[ -n "$command" ] || die "usage: $0 require-env|verify-contents|min-os|keychain|sign|notarize|check-zip|cleanup ..."
+[ -n "$command" ] || die "usage: $0 require-env|verify-contents|min-os|keychain|sign|notarize|check-zip|make-dmg|sign-dmg|check-dmg|cleanup ..."
 shift
 case $command in
     require-env) cmd_require_env "$@" ;;
@@ -150,6 +243,9 @@ case $command in
     sign) cmd_sign "$@" ;;
     notarize) cmd_notarize "$@" ;;
     check-zip) cmd_check_zip "$@" ;;
+    make-dmg) cmd_make_dmg "$@" ;;
+    sign-dmg) cmd_sign_dmg "$@" ;;
+    check-dmg) cmd_check_dmg "$@" ;;
     cleanup) cmd_cleanup ;;
     *) die "unknown command: $command" ;;
 esac

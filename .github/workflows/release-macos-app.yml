@@ -97,6 +97,24 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 30
+      # Dry runs also build the ad hoc disk image, so the image path is exercised.
+      - name: Build the ad hoc disk image
+        if: ${{ inputs.dry_run }}
+        id: dmg
+        run: |
+          name="Orion2-Redone-$VERSION-macos-arm64.dmg"
+          tools/sign_macos_app.sh make-dmg \
+            'out/build/Darwin/osx-release/standalone/Orion2 Redone.app' "dist/$name"
+          tools/sign_macos_app.sh check-dmg "dist/$name"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+      - name: Upload the ad hoc disk image
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: dist/${{ steps.dmg.outputs.name }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 30
 
   sign:
     name: Sign, notarize and release
@@ -110,6 +128,7 @@ jobs:
     env:
       VERSION: ${{ needs.build.outputs.version }}
       ZIP_NAME: ${{ needs.build.outputs.zip-name }}
+      DMG_NAME: Orion2-Redone-${{ needs.build.outputs.version }}-macos-arm64.dmg
       EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -170,14 +189,22 @@ jobs:
           NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
           NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
         run: tools/sign_macos_app.sh notarize 'work/Orion2 Redone.app'
-      - name: Zip and re-verify the signed app
+      - name: Build and sign the disk image
         run: |
           mkdir dist
-          ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl \
-            'work/Orion2 Redone.app' "dist/$ZIP_NAME"
-          tools/sign_macos_app.sh check-zip "dist/$ZIP_NAME" signed
-          (cd dist && shasum -a 256 "$ZIP_NAME" > "$ZIP_NAME.sha256")
-          cat "dist/$ZIP_NAME.sha256"
+          tools/sign_macos_app.sh make-dmg 'work/Orion2 Redone.app' "dist/$DMG_NAME"
+          tools/sign_macos_app.sh sign-dmg "dist/$DMG_NAME"
+      - name: Notarize and staple the disk image
+        env:
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: tools/sign_macos_app.sh notarize "dist/$DMG_NAME"
+      - name: Verify the finished disk image
+        run: |
+          tools/sign_macos_app.sh check-dmg "dist/$DMG_NAME" signed
+          (cd dist && shasum -a 256 "$DMG_NAME" > "$DMG_NAME.sha256")
+          cat "dist/$DMG_NAME.sha256"
       - name: Publish the release
         env:
           SOURCE_SHA: ${{ github.sha }}
@@ -188,6 +215,7 @@ jobs:
           Unofficial build of Orion2 Redone with changes. It is not made or endorsed by the upstream project.
 
           - You need your own original Master of Orion II game files. They are not included.
+          - To install, open the disk image and drag Orion2 Redone to Applications.
           - Apple Silicon Macs only.
           - Requires macOS $min_os or later.
           - Signed with a Developer ID and notarized by Apple.
@@ -200,7 +228,7 @@ jobs:
             --target "$SOURCE_SHA" --latest=false \
             --title "Orion2 Redone $VERSION for macOS (unofficial)" \
             --notes-file notes.md \
-            "dist/$ZIP_NAME" "dist/$ZIP_NAME.sha256"
+            "dist/$DMG_NAME" "dist/$DMG_NAME.sha256"
       - name: Remove the temporary keychain
         if: always()
         run: tools/sign_macos_app.sh cleanup

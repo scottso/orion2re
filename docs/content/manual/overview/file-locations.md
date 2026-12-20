@@ -87,9 +87,11 @@ The app is created as `Orion2 Redone.app` in the `standalone/` folder inside the
 Maintainers can build, sign, notarize, and publish the app with the **Release standalone macOS app** workflow. It runs only when started by hand from the Actions tab. Choose the branch to build, then fill in the inputs:
 
 - `version` is the release version, for example `2.0.3`. The release is tagged `v<version>-mac`. The run stops if that tag or release already exists.
-- `dry_run` is on by default. A dry run keeps the ad-hoc signature, uploads the zip as a workflow artifact, uses no secrets, and publishes nothing. Turn it off to sign and publish.
+- `dry_run` is on by default. A dry run keeps the ad-hoc signature, uploads the zip and an ad-hoc disk image as workflow artifacts, uses no secrets, and publishes nothing. Turn it off to sign and publish.
 
-A real run uses the repository environment named `signing`. Add these secrets to that environment: `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `APPLE_TEAM_ID`, `NOTARY_KEY_P8_BASE64`, `NOTARY_KEY_ID`, and `NOTARY_ISSUER_ID`. The certificate must be a Developer ID Application certificate for that team. The workflow signs with the hardened runtime, notarizes with Apple, staples the ticket, and attaches the zip and its `.sha256` file to the release.
+A real run uses the repository environment named `signing`. Add these secrets to that environment: `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `APPLE_TEAM_ID`, `NOTARY_KEY_P8_BASE64`, `NOTARY_KEY_ID`, and `NOTARY_ISSUER_ID`. The certificate must be a Developer ID Application certificate for that team. The workflow signs with the hardened runtime, notarizes with Apple, staples the ticket, then puts the app and an Applications shortcut in a disk image (`Orion2-Redone-<version>-macos-arm64.dmg`). It signs, notarizes, and staples the image too, and attaches it and its `.sha256` file to the release. Users open the image and drag the app to Applications.
+
+The image window (background text, arrow, and icon positions) comes from the committed files `tools/dmg/background.tiff` and `tools/dmg/DS_Store`. To change it, edit and run `tools/dmg/make_layout.py` on a Mac, as described in that script, and commit the two files it writes. The workflow never runs that script.
 
 ## XDG mode on Linux
 
