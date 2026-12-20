@@ -25,7 +25,8 @@ cmd_verify_contents() {
     local app=$1 scratch mods="" mod
     scratch=$(mktemp -d "$work_root/XXXXXX")
     ditto "$app" "$scratch/app"
-    rm -rf "$scratch/app/Contents/_CodeSignature"
+    # The signature folder and the stapled ticket are added after the build.
+    rm -rf "$scratch/app/Contents/_CodeSignature" "$scratch/app/Contents/CodeResources"
     for mod in "$scratch"/app/Contents/Resources/data/mods/*.zip; do
         [ -e "$mod" ] || continue
         mods="$mods --mod $(basename "$mod" .zip)"
@@ -39,24 +40,34 @@ cmd_verify_contents() {
 
 # min-os APP: the minimum macOS version recorded in the executable.
 cmd_min_os() {
-    otool -l "$1/Contents/MacOS/orion2re" | awk '$1 == "minos" { print $2; exit }'
+    local info
+    info=$(otool -l "$1/Contents/MacOS/orion2re")
+    printf '%s\n' "$info" | awk '$1 == "minos" { print $2; exit }'
 }
 
 # keychain: needs KEYCHAIN_PATH, MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD, APPLE_TEAM_ID.
 cmd_keychain() {
     cmd_require_env KEYCHAIN_PATH MACOS_CERT_P12_BASE64 MACOS_CERT_PASSWORD APPLE_TEAM_ID
-    local password p12 identities hash name
+    local password p12 identities hash name existing line
     password=$(openssl rand -hex 24)
     p12="$work_root/cert.p12"
-    ( umask 077; printf '%s' "$MACOS_CERT_P12_BASE64" | base64 -D > "$p12" )
+    ( umask 077; printf '%s' "$MACOS_CERT_P12_BASE64" | base64 --decode > "$p12" )
+    # Keep the runner's keychain search list so cleanup can restore it exactly.
+    security list-keychains -d user | sed -e 's/^[[:space:]]*"//' -e 's/"$//' > "$RUNNER_TEMP/keychains.orig"
     security create-keychain -p "$password" "$KEYCHAIN_PATH"
     security set-keychain-settings -lut 3600 "$KEYCHAIN_PATH"
     security unlock-keychain -p "$password" "$KEYCHAIN_PATH"
     security import "$p12" -P "$MACOS_CERT_PASSWORD" -f pkcs12 -k "$KEYCHAIN_PATH" -T /usr/bin/codesign
     security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$KEYCHAIN_PATH" >/dev/null
-    identities=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" | grep 'Developer ID Application' || true)
+    # Make the keychain visible to codesign (certificate chain lookup) ahead of the others.
+    existing=()
+    while IFS= read -r line; do [ -z "$line" ] || existing+=("$line"); done < "$RUNNER_TEMP/keychains.orig"
+    security list-keychains -d user -s "$KEYCHAIN_PATH" ${existing[@]+"${existing[@]}"}
+    # A p12 may hold several identities: keep the Developer ID Application ones of this team.
+    identities=$(security find-identity -v -p codesigning "$KEYCHAIN_PATH" |
+        grep "Developer ID Application:.*($APPLE_TEAM_ID)\"" || true)
     [ "$(printf '%s\n' "$identities" | grep -c .)" = 1 ] ||
-        die "expected exactly one Developer ID Application identity in the certificate"
+        die "expected exactly one valid Developer ID Application identity for team $APPLE_TEAM_ID in the certificate"
     hash=$(printf '%s' "$identities" | awk '{ print $2 }')
     name=$(printf '%s' "$identities" | sed 's/^[^"]*"\(.*\)".*$/\1/')
     case $name in
@@ -80,7 +91,7 @@ cmd_notarize() {
     cmd_require_env NOTARY_KEY_P8_BASE64 NOTARY_KEY_ID NOTARY_ISSUER_ID
     local app=$1 scratch id status
     scratch=$(mktemp -d "$work_root/XXXXXX")
-    ( umask 077; printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 -D > "$scratch/key.p8" )
+    ( umask 077; printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$scratch/key.p8" )
     ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl "$app" "$scratch/submit.zip"
     xcrun notarytool submit "$scratch/submit.zip" --key "$scratch/key.p8" \
         --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
@@ -108,7 +119,9 @@ cmd_check_zip() {
     codesign --verify --strict --deep --verbose=2 "$app"
     if [ "$mode" = signed ]; then
         xcrun stapler validate "$app"
-        spctl --assess --type execute --verbose=4 "$app"
+        details=$(spctl --assess --type execute --verbose=4 "$app" 2>&1) || { echo "$details" >&2; die "spctl rejected the app"; }
+        echo "$details"
+        case $details in *"source=Notarized Developer ID"*) ;; *) die "spctl did not report a notarized Developer ID" ;; esac
         details=$(codesign -dv "$app" 2>&1)
         case $details in *"Identifier=$BUNDLE_ID"*) ;; *) die "unexpected bundle identifier" ;; esac
         case $details in *"flags="*"runtime"*) ;; *) die "hardened runtime is missing" ;; esac
@@ -117,6 +130,12 @@ cmd_check_zip() {
 
 # cleanup: always safe to run; removes the keychain.
 cmd_cleanup() {
+    local line restore=()
+    if [ -n "${RUNNER_TEMP:-}" ] && [ -f "$RUNNER_TEMP/keychains.orig" ]; then
+        while IFS= read -r line; do [ -z "$line" ] || restore+=("$line"); done < "$RUNNER_TEMP/keychains.orig"
+        security list-keychains -d user -s ${restore[@]+"${restore[@]}"} || true
+        rm -f "$RUNNER_TEMP/keychains.orig"
+    fi
     [ -z "${KEYCHAIN_PATH:-}" ] || security delete-keychain "$KEYCHAIN_PATH" 2>/dev/null || true
 }
 
