@@ -208,9 +208,16 @@ For other platforms, replace the preset in both the configure and build commands
 | Windows x86 | `win32-release` | `win32-debug` |
 
 Use a game directory appropriate for that platform, such as
-`-DORION2RE_GAME_DIR="C:/Games/Master of Orion II"` on Windows. Launch
-`orion2re.exe` on Windows or `Orion2 Redone.app` on macOS after a release build.
-macOS debug builds use the `orion2re` executable directly.
+`-DORION2RE_GAME_DIR="C:/Games/Master of Orion II"` on Windows. On macOS,
+`ORION2RE_GAME_DIR` is ignored: builds never copy anything into a game folder.
+Launch `orion2re.exe` on Windows after a release build. On macOS, the
+`Orion2 Redone.app` in the build folder cannot find the original game files. Build
+the `orion2re-standalone-app` target and open the app it creates under `standalone/`
+in the build folder, or start the `orion2re` executable with
+`-game-dir "/path/to/game files"`. macOS debug builds use the `orion2re`
+executable directly. See
+[File locations](docs/content/manual/overview/file-locations.md#standalone-macos-app)
+for the standalone app.
 
 For additional profiles, including sanitizer and router-only builds, see
 [`CMakePresets.json`](CMakePresets.json). The `linux-router` preset builds only
@@ -225,7 +232,8 @@ When enabled, messages go to SDL's usual platform output and to
 launch the macOS `.app` with `open -n "Orion2 Redone.app" --args -log`, look in
 the bundle's `Contents/Resources/logs/` instead. With Linux XDG paths enabled,
 the file is under `$XDG_STATE_HOME/orion2re/logs/` (by default,
-`~/.local/state/orion2re/logs/`). The log is flushed after every message, so it
+`~/.local/state/orion2re/logs/`). The standalone macOS app writes its log to
+`~/Library/Logs/orion2re/logs/`. The log is flushed after every message, so it
 can show what happened just before a crash.
 
 #### Debugging a crash without ASan
@@ -271,7 +279,7 @@ but it does not include a crash backtrace.
 #### Runtime data and mods
 
 Normal game builds package `data/base/` as `data/base.zip` and each supported mod
-under `data/mods/` as a ZIP, then copy them into `ORION2RE_GAME_DIR` when it is set.
+under `data/mods/` as a ZIP, then copy them into `ORION2RE_GAME_DIR` when it is set. macOS builds never copy there.
 Without that option, the executable and packaged data stay in the build directory,
 such as `out/build/Linux/linux-release/`.
 
@@ -282,8 +290,8 @@ cmake --build --preset linux-release --target package-supported-mods
 cmake --build --preset linux-release --target deploy-supported-mods
 ```
 
-The second command requires `ORION2RE_GAME_DIR` to be set. Mod archives are written
-under the build directory at `data/mods/<package>.zip`.
+The second command requires `ORION2RE_GAME_DIR` to be set and is unavailable on
+macOS. Mod archives are written under the build directory at `data/mods/<package>.zip`.
 
 Mods are not enabled automatically. Put personal settings and enabled mods in
 `data/user.cfg`, which is loaded after `data/orion2re.cfg`. For example, add

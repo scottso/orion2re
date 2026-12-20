@@ -9,6 +9,11 @@
 #include "game/user_paths.h"
 #include "game/turn_oracle.h"
 #include "lua/lua_mod_runtime.h"
+#if defined(__APPLE__)
+#include "mac_game_files_picker.h"
+#endif
+#include "standalone_game_files.h"
+#include "standalone_save_import.h"
 #include "startup_directory.h"
 #include "startup_options.h"
 
@@ -181,7 +186,21 @@ int main(int argc, char** argv) {
 #else
     const char* installed_datadir = nullptr;
 #endif
-    user_paths::Init(SDL_GetBasePath(), user_paths::PLATFORM_USES_XDG, installed_datadir);
+    // Standalone app: everything it writes lives in the user's Library folders,
+    // never in the bundle, so this is decided before any path is used.
+    std::string standalone_resources;
+    bool standalone_app = false;
+    {
+        standalone_app = startup::Get_Standalone_Resources(&standalone_resources);
+        if (standalone_app) {
+            if (!user_paths::Init_Mac_Application(standalone_resources.c_str())) {
+                Show_Message_Box(nullptr, "Unable to create the Orion2 Redone folders in your Library.", "Orion2 Redone", true);
+                return EXIT_FAILURE;
+            }
+        } else {
+            user_paths::Init(SDL_GetBasePath(), user_paths::PLATFORM_USES_XDG, installed_datadir);
+        }
+    }
     if (logging_enabled) {
         Configure_Game_Log_();
     }
@@ -212,6 +231,50 @@ int main(int argc, char** argv) {
         Shutdown_Game_Log_();
         return EXIT_FAILURE;
     }
+    if (standalone_app && original_game_directory.empty()) {
+        // Never remembered when --game-dir was given, so this only runs without it.
+        std::string home;
+        bool remembered = false;
+        // Init_Mac_Application already needed a home, so this lookup does not fail here.
+        user_paths::Find_Home_Directory(&home);
+        const startup::s_game_files_roots roots = startup::Default_Mac_Game_Files_Roots(home);
+        if (startup::Resolve_Standalone_Game_Files(user_paths::Get_Directory(user_paths::USER_DIRECTORY_CONFIG),
+                                                   roots, &original_game_directory, &remembered)) {
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "game files from %s: %s",
+                        remembered ? "memory" : "discovery", original_game_directory.c_str());
+        } else {
+#if defined(__APPLE__)
+            // Runs before the working directory change, vfs::Init and SDL video; the panel
+            // needs none of them. Quit or Cancel is the player's choice, not a failure.
+            const startup::s_game_files_prompts prompts = {
+                nullptr,
+                [](void*, const std::string& message) { return mac_picker::Ask_To_Choose_Game_Files(message); },
+                [](void*, std::string* selection) { return mac_picker::Choose_Game_Files(selection); },
+            };
+            if (!startup::Choose_Standalone_Game_Files(user_paths::Get_Directory(user_paths::USER_DIRECTORY_CONFIG),
+                                                       &prompts, &original_game_directory)) {
+                SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "game files: no folder chosen; exiting");
+                Shutdown_Game_Log_();
+                user_paths::Shutdown();
+                return EXIT_SUCCESS;
+            }
+            SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "game files from choice: %s", original_game_directory.c_str());
+#else
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "main: no original game files found");
+            Shutdown_Game_Log_();
+            return EXIT_FAILURE;
+#endif
+        }
+        const startup::e_save_import_result import_result = startup::Offer_Save_Import(
+            user_paths::Get_Directory(user_paths::USER_DIRECTORY_CONFIG),
+            user_paths::Get_Directory(user_paths::USER_DIRECTORY_DATA), original_game_directory,
+            &startup::g_sdl_save_import_prompts);
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "save import result: %d", static_cast<int>(import_result));
+    }
+    if (standalone_app && !original_game_directory.empty()) {
+        // However the folder was found, a LANGUAGE.INI beside the original files is read from there.
+        user_paths::Add_Game_Asset_Directory(original_game_directory);
+    }
 
 #if defined(ORION2RE_DEBUG_BUILD)
     if (!turn_oracle::Prepare(&startup_options, &startup_error)) {
@@ -224,15 +287,28 @@ int main(int argc, char** argv) {
 #endif
 
     std::string game_directory;
-    if (!startup::Set_Game_Directory(&game_directory, &startup_error)) {
+    bool game_directory_ready;
+    if (standalone_app) {
+        game_directory = user_paths::Get_Directory(user_paths::USER_DIRECTORY_DATA);
+        game_directory_ready = startup::Set_Working_Directory(game_directory, &startup_error);
+    } else {
+        game_directory_ready = startup::Set_Game_Directory(&game_directory, &startup_error);
+    }
+    if (!game_directory_ready) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "main: %s", startup_error.c_str());
         Shutdown_Game_Log_();
         return -1;
     }
 
     std::string data_directory;
-    if (!startup::Resolve_Data_Directory(game_directory, installed_datadir, &data_directory) ||
-        vfs::Init(data_directory.c_str()) == 0) {
+    bool data_directory_found = true;
+    if (standalone_app) {
+        // The bundle's data always wins; a base.zip under the user's folder must not take over.
+        data_directory = standalone_resources;
+    } else {
+        data_directory_found = startup::Resolve_Data_Directory(game_directory, installed_datadir, &data_directory);
+    }
+    if (!data_directory_found || vfs::Init(data_directory.c_str()) == 0) {
         SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "main: unable to initialize data directory '%s'", data_directory.c_str());
         Shutdown_Game_Log_();
         return -1;

@@ -115,8 +115,22 @@ if(EXISTS "${ORION2RE_LOCAL_CONFIG}")
     include("${ORION2RE_LOCAL_CONFIG}")
 endif()
 
+# macOS builds never write into the player's installed game. The normal variable
+# shadows the cache value for every later use; the cache entry is left unchanged.
+if(APPLE)
+    if(ORION2RE_GAME_DIR)
+        message(STATUS "ORION2RE_GAME_DIR is ignored on macOS: builds never copy into a game folder")
+    endif()
+    set(ORION2RE_GAME_DIR "")
+endif()
+
 option(ORION2RE_BUILD_GAME "Build the SDL game executable" ON)
 option(ORION2RE_BUILD_TESTS "Build tests" OFF)
+# Only the game executable has Objective-C++ code; tests and other platforms never compile it.
+# Enabled here, after the option exists and before any add_subdirectory, which CMake requires.
+if(APPLE AND ORION2RE_BUILD_GAME)
+    enable_language(OBJCXX)
+endif()
 
 option(ORION2RE_USE_SYSTEM_PACKAGES
        "Use the system library for every vendored dependency instead of the bundled copy"
@@ -828,6 +842,7 @@ add_custom_target(package-default-config
 )
 
 set(ORION2RE_SUPPORTED_MOD_ARCHIVES)
+set(ORION2RE_SUPPORTED_MOD_NAMES)
 file(GLOB ORION2RE_SUPPORTED_MOD_IDS CONFIGURE_DEPENDS
     RELATIVE "${ORION2RE_SUPPORTED_MODS_DIR}"
     "${ORION2RE_SUPPORTED_MODS_DIR}/*"
@@ -852,6 +867,8 @@ foreach(ORION2RE_SUPPORTED_MOD_ID IN LISTS ORION2RE_SUPPORTED_MOD_IDS)
         )
         list(APPEND ORION2RE_SUPPORTED_MOD_ARCHIVES
             "${ORION2RE_SUPPORTED_MOD_ARCHIVE}")
+        list(APPEND ORION2RE_SUPPORTED_MOD_NAMES
+            "--mod" "${ORION2RE_SUPPORTED_MOD_ID}")
     endif()
 endforeach()
 add_custom_target(package-supported-mods
@@ -894,6 +911,11 @@ if(ORION2RE_BUILD_GAME)
         ${ORION2RE_LIBSMACKER_SOURCES}
         ${ORION2RE_YYJSON_SOURCES}
     )
+    if(APPLE)
+        target_sources(orion2re PRIVATE src/mac_game_files_picker.mm)
+        target_include_directories(orion2re PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+        target_link_libraries(orion2re PRIVATE "-framework AppKit")
+    endif()
     if(WIN32)
         set_source_files_properties(src/windows_crash_dump.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
         target_sources(orion2re PRIVATE src/windows_crash_dump.cpp)
@@ -1051,6 +1073,57 @@ if(ORION2RE_BUILD_GAME)
                 VERBATIM
             )
         endforeach()
+
+        # Self-contained app: real copies only, nothing written to a game folder.
+        # Python is needed only for this opt-in target's verifier.
+        find_package(Python3 COMPONENTS Interpreter)
+        if(Python3_FOUND)
+            # Assemble, verify and sign in a staging folder, then move the
+            # finished bundle into place, so a failed build leaves no bundle.
+            set(ORION2RE_STANDALONE_DIR "${CMAKE_CURRENT_BINARY_DIR}/standalone")
+            set(ORION2RE_STANDALONE_APP "${ORION2RE_STANDALONE_DIR}/Orion2 Redone.app")
+            set(ORION2RE_STANDALONE_STAGING "${ORION2RE_STANDALONE_DIR}/.staging")
+            set(ORION2RE_STANDALONE_STAGED_APP "${ORION2RE_STANDALONE_STAGING}/Orion2 Redone.app")
+            set(ORION2RE_STANDALONE_RESOURCES
+                "${ORION2RE_STANDALONE_STAGED_APP}/Contents/Resources")
+            add_custom_target(orion2re-standalone-app
+                COMMAND ${CMAKE_COMMAND} -E rm -rf
+                    "${ORION2RE_STANDALONE_APP}" "${ORION2RE_STANDALONE_STAGING}"
+                COMMAND ${CMAKE_COMMAND} -E make_directory
+                    "${ORION2RE_STANDALONE_STAGED_APP}/Contents/MacOS"
+                    "${ORION2RE_STANDALONE_RESOURCES}/data/mods"
+                COMMAND ${CMAKE_COMMAND} -E copy
+                    $<TARGET_FILE:orion2re>
+                    "${ORION2RE_STANDALONE_STAGED_APP}/Contents/MacOS/orion2re"
+                COMMAND ${CMAKE_COMMAND} -E copy
+                    "${CMAKE_CURRENT_BINARY_DIR}/generated/orion2re.Info.plist"
+                    "${ORION2RE_STANDALONE_STAGED_APP}/Contents/Info.plist"
+                COMMAND ${CMAKE_COMMAND} -E copy
+                    "${CMAKE_CURRENT_SOURCE_DIR}/data/icons/orion2re.icns"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE"
+                    "${ORION2RE_STANDALONE_RESOURCES}"
+                COMMAND ${CMAKE_COMMAND} -E copy
+                    "${ORION2RE_PACKAGED_BASE_ARCHIVE}"
+                    "${ORION2RE_DEFAULT_CONFIG}"
+                    "${ORION2RE_STANDALONE_RESOURCES}/data"
+                COMMAND ${CMAKE_COMMAND} -E copy
+                    ${ORION2RE_SUPPORTED_MOD_ARCHIVES}
+                    "${ORION2RE_STANDALONE_RESOURCES}/data/mods"
+                COMMAND "${Python3_EXECUTABLE}"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/verify_standalone_app.py"
+                    "${ORION2RE_STANDALONE_STAGED_APP}" ${ORION2RE_SUPPORTED_MOD_NAMES}
+                COMMAND codesign --force --sign - "${ORION2RE_STANDALONE_STAGED_APP}"
+                COMMAND codesign --verify --strict "${ORION2RE_STANDALONE_STAGED_APP}"
+                COMMAND ${CMAKE_COMMAND} -E rename
+                    "${ORION2RE_STANDALONE_STAGED_APP}" "${ORION2RE_STANDALONE_APP}"
+                COMMAND ${CMAKE_COMMAND} -E rm -rf "${ORION2RE_STANDALONE_STAGING}"
+                DEPENDS orion2re package-runtime-data
+                COMMENT "Assembling the standalone macOS app"
+                VERBATIM
+            )
+        else()
+            message(STATUS "Python 3 not found: target orion2re-standalone-app is unavailable")
+        endif()
     endif()
 endif()
 

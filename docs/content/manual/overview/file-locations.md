@@ -1,6 +1,6 @@
 # Manual: File locations
 
-The native game supports portable installations on Windows, macOS, and Linux. Linux also supports system-wide installations with per-user files following the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/).
+The native game supports portable installations on Windows, macOS, and Linux. Linux also supports system-wide installations with per-user files following the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/). macOS can also run as a [standalone app](#standalone-macos-app) that keeps your files in your Library folder.
 
 ## Portable mode
 
@@ -12,7 +12,86 @@ for how to turn it on, find your backups, and restore an earlier turn.
 
 `ORIONCD.INI` is optional. A readable path in it adds a fallback directory for original game files, such as a CD. If the original files are already in the game directory, no INI is needed.
 
-On Linux, `ORION2RE_XDG=0` forces portable mode, even for a read-only installation. No XDG directories are consulted or created in that mode; the executable directory must be writable to save progress or settings. Windows and macOS keep their existing portable behavior and ignore the XDG mode controls.
+On Linux, `ORION2RE_XDG=0` forces portable mode, even for a read-only installation. No XDG directories are consulted or created in that mode; the executable directory must be writable to save progress or settings. Windows and the portable macOS app keep their existing portable behavior and ignore the XDG mode controls.
+
+## Standalone macOS app
+
+On macOS there are two layouts.
+
+- **Portable app.** `Orion2 Redone.app` sits beside the original game files. It works like portable mode above. This is the app in the release ZIP.
+- **Standalone app.** The app holds the game's own data and finds the original files by itself. Your saves, settings, and mods live in your Library folder. The standalone app is not in the release ZIP. Build it from source with the `orion2re-standalone-app` target; see [Building the standalone macOS app](#building-the-standalone-macos-app).
+
+The rest of this section is about the standalone app.
+
+### Where things live
+
+Inside the app, in `Contents/Resources/`, are the bundled mods and the default settings (`data/orion2re.cfg`). Do not edit them. They are replaced when you install a new version of the app.
+
+Your own files go in `~/Library/Application Support/orion2re/`:
+
+| Files | Location |
+|---|---|
+| Saves (`SAVE*.GAM`), `HOF.M2`, last custom race `ORION2RE.RAC` | `~/Library/Application Support/orion2re/` |
+| Settings: `ORION2RE.SET`, `language.ini`, `user.cfg` | `~/Library/Application Support/orion2re/` |
+| User mods | `~/Library/Application Support/orion2re/mods/` |
+| Optional [auto-backup ZIPs](../user-facing-changes/interface.md#auto-backup) | `~/Library/Application Support/orion2re/saves/` |
+| The remembered game folder, `game-folder.txt` | `~/Library/Application Support/orion2re/` |
+| Logs | `~/Library/Logs/orion2re/logs/`, written only when the game is started with `-log` (always in debug builds) |
+| Temporary file `TEMP.TMP` | `~/Library/Caches/orion2re/` |
+
+The app creates these folders the first time it starts. To open the main folder in Finder, choose **Go > Go to Folder…** (Shift-Command-G) and enter `~/Library/Application Support/orion2re`.
+
+Put personal settings in `user.cfg` and install user mods as `mods/<id>/` or `mods/<id>.zip`, as described under [Configuration and mods](#configuration-and-mods). A user mod replaces a bundled mod with the same ID.
+
+The app never writes to the original game folder. It only reads from it. If the folder has a `LANGUAGE.INI`, the app uses it as the starting language until you change the language, which saves your own `language.ini` in `~/Library/Application Support/orion2re/`.
+
+### Finding the original game files
+
+The standalone app needs the original version 1.31 files from your own copy of the game. They must include `DIPLOMAT.LBX` and `PATCH13.LBX`. A folder that has only `DIPLOMAT.LBX` is an unpatched game and is not accepted.
+
+At startup the app looks for the files in this order:
+
+1. The folder it remembered from last time, if it still has the files.
+2. A GOG install: an app named `Master of Orion 2` (or `Master of Orion II`) in `/Applications` or `~/Applications`. An app that contains the GOG game's `goggame-1207661633.info` file also counts. The app looks inside it for a `game` folder, or for a Boxer game box.
+3. A Steam install, under `~/Library/Application Support/Steam`. The app reads Steam's library list and looks for the game (Steam app 410980) in each library.
+4. The folder `~/.local/share/orion2re/game`.
+
+The first folder that works is remembered in `game-folder.txt`, so later starts are quick.
+
+If none of these works, the app explains what is missing and shows a window to choose the game. Choose the Master of Orion 2 app, or the folder that holds the game files. If your choice is missing a file, the app tells you which one and asks again. Choose **Quit** or cancel to leave without starting the game.
+
+!!! note "Steam is untested"
+    The Steam layout has not been tried with a real Steam install. If the app does not find your Steam copy, choose the folder by hand.
+
+To make the app look again, quit it and delete `game-folder.txt` from the folder above. The next start repeats the search. You can also start the executable with `-game-dir "<folder>"` to use a folder that holds the game files for one run. That folder is not remembered.
+
+### Copying existing saves
+
+The first time the standalone app starts with no saves of its own, it looks for `SAVE*.GAM` files next to the game files it found. It also looks at the top level of the app that holds them and at the folder that holds that app. If it finds some, it asks whether to copy them. Choose the folder to copy from if there are several. The original files stay where they are and are not changed.
+
+The app never replaces a save it already has. If the copy fails, you are told, nothing is left half copied, and you are asked again at the next start. If you choose Don't Copy, it does not ask again. To copy saves later, quit the game and copy your `SAVE*.GAM` files into `~/Library/Application Support/orion2re/` yourself. Copy `HOF.M2` too if you want your Hall of Fame. Only `SAVE*.GAM` files are copied for you. The question is not asked when you start the game with `-game-dir`.
+
+### Building the standalone macOS app
+
+Configure a release build, then build the standalone target:
+
+```sh
+cmake --preset osx-release
+cmake --build --preset osx-release --target orion2re-standalone-app --parallel
+```
+
+The app is created as `Orion2 Redone.app` in the `standalone/` folder inside the build folder. It needs Python 3 at build time. The build never copies anything into a game folder, and `ORION2RE_GAME_DIR` is ignored on macOS. The build also gives the app an ad-hoc signature.
+
+### Releasing the signed standalone macOS app
+
+Maintainers can build, sign, notarize, and publish the app with the **Release standalone macOS app** workflow. It runs only when started by hand from the Actions tab. Choose the branch to build, then fill in the inputs:
+
+- `version` is the release version, for example `2.0.3`. The release is tagged `v<version>-mac`. The run stops if that tag or release already exists.
+- `dry_run` is on by default. A dry run keeps the ad-hoc signature, uploads the zip and an ad-hoc disk image as workflow artifacts, uses no secrets, and publishes nothing. Turn it off to sign and publish.
+
+A real run uses the repository environment named `signing`. Add these secrets to that environment: `MACOS_CERT_P12_BASE64`, `MACOS_CERT_PASSWORD`, `APPLE_TEAM_ID`, `NOTARY_KEY_P8_BASE64`, `NOTARY_KEY_ID`, and `NOTARY_ISSUER_ID`. The certificate must be a Developer ID Application certificate for that team. The workflow signs with the hardened runtime, notarizes with Apple, staples the ticket, then puts the app and an Applications shortcut in a disk image (`Orion2-Redone-<version>-macos-arm64.dmg`). It signs, notarizes, and staples the image too, and attaches it and its `.sha256` file to the release. Users open the image and drag the app to Applications.
+
+The image window (background text, arrow, and icon positions) comes from the committed files `tools/dmg/background.tiff` and `tools/dmg/DS_Store`. To change it, edit and run `tools/dmg/make_layout.py` on a Mac, as described in that script, and commit the two files it writes. The workflow never runs that script.
 
 ## XDG mode on Linux
 

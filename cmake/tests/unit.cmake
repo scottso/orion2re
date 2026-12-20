@@ -161,6 +161,33 @@ function(orion2re_add_game_test TARGET_NAME)
     )
 endfunction()
 
+orion2re_add_unit_test(test_game_files_locator
+    SOURCES
+        tests/unit/game_files_locator_test.cpp
+    PRODUCTION_SOURCES
+        src/game_files_locator.cpp
+)
+
+orion2re_add_unit_test(test_standalone_game_files
+    SOURCES
+        tests/unit/standalone_game_files_test.cpp
+    PRODUCTION_SOURCES
+        src/game_files_locator.cpp
+        src/standalone_game_files.cpp
+    LINK_SDL
+)
+
+# The import only exists in the macOS standalone app; other platforms compile a stub.
+if(APPLE)
+    orion2re_add_unit_test(test_standalone_save_import
+        SOURCES
+            tests/unit/standalone_save_import_test.cpp
+        PRODUCTION_SOURCES
+            src/standalone_save_import.cpp
+        LINK_SDL
+    )
+endif()
+
 orion2re_add_unit_test(test_user_paths
     SOURCES
         tests/unit/user_paths_test.cpp

@@ -19,6 +19,11 @@
 - The configuration popup shown after loading a save now uses mod names instead of package IDs.
 - The shipped configuration now opens a 1280×960 window instead of 640×480, without changing the game's internal resolution.
 
+### macOS
+
+- Added a standalone macOS app, built from source with the `orion2re-standalone-app` target. It holds its own data, finds a GOG or Steam install of the original game, and keeps saves, settings, and mods in `~/Library/Application Support/orion2re`. If it cannot find the game, it asks you to choose the app or folder and remembers the choice. The first time it starts with no saves, it offers to copy `SAVE*.GAM` files it finds beside the game files; the originals are not changed. Steam detection has not been tried with a real Steam install. The release ZIP still contains the portable app. See [Standalone macOS app](manual/overview/file-locations.md#standalone-macos-app).
+- macOS builds no longer copy anything into `ORION2RE_GAME_DIR`; the setting is ignored on macOS.
+
 ### Fixes
 
 - Decoupled tactical movement, missile launch steps, beam missile kills, gyro spins, and retreat turns from animation speed, including super-fast resolution and network combat. Cosmetic explosion and teleport effects no longer advance the gameplay random seed. These changes can alter battle outcomes, including at normal speed; existing saves remain loadable, but multiplayer peers must use the updated build.
