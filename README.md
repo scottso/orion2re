@@ -11,7 +11,7 @@ This is an unofficial fork of [orion2re/orion2re](https://github.com/orion2re/or
 **How it relates to upstream:** the default branch, `mac-app`, has all of upstream's `main` plus the changes offered upstream in [PR #66](https://github.com/orion2re/orion2re/pull/66) and [PR #67](https://github.com/orion2re/orion2re/pull/67), which are still open.
 
 **Downloads:** [github.com/scottso/orion2re/releases](https://github.com/scottso/orion2re/releases).
-`vX.Y.Z-mac` is upstream's release X.Y.Z plus the Mac app. `vX.Y.Z-main.N` is a development build (pre-release) of upstream's `main` since that release.
+`vX.Y.Z-mac` is upstream's release X.Y.Z plus the Mac app. `vX.Y.Z-pre-release.N` is a development build (a GitHub pre-release) of upstream's `main` on the way to X.Y.Z, newer than upstream's latest release. Each release's notes start with what's new since the previous one.
 
 **Issues:** this fork only takes [issues](https://github.com/scottso/orion2re/issues) about the standalone macOS app. Report everything else, including problems with the game itself, [upstream](https://github.com/orion2re/orion2re/issues).
 
