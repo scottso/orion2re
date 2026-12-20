@@ -215,7 +215,9 @@ Launch `orion2re.exe` on Windows after a release build. On macOS, the
 the `orion2re-standalone-app` target and open the app it creates under `standalone/`
 in the build folder, or start the `orion2re` executable with
 `-game-dir "/path/to/game files"`. macOS debug builds use the `orion2re`
-executable directly.
+executable directly. See
+[File locations](docs/content/manual/overview/file-locations.md#standalone-macos-app)
+for the standalone app.
 
 For additional profiles, including sanitizer and router-only builds, see
 [`CMakePresets.json`](CMakePresets.json). The `linux-router` preset builds only
