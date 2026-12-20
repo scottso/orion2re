@@ -265,11 +265,32 @@ class Notes(unittest.TestCase):
         self.assertIn("release/2.0.3", text)
         self.assertIn("Requires macOS 15.0", text)
 
-    def test_whats_new_comes_before_the_requirements_and_the_workflow_note_is_a_bullet(self):
+    def test_install_comes_first_then_whats_new_then_about_this_build(self):
         text = self.args("main", whats_new="## What's new\n\n- x\n", workflow_note="Workflows differ.")
-        self.assertLess(text.index("## What's new"), text.index("You need your own"))
-        self.assertLess(text.index("Build:"), text.index("## What's new"))
+        order = [text.index(part) for part in ("Unofficial development build", "## Install", "drag Orion2 Redone",
+                                               "You need your own", "Apple Silicon", "Requires macOS", "notarized",
+                                               "## What's new", "## About this build", "Build:", "newer than",
+                                               "compare/", "Workflows differ.", "Source commit", "Upstream project",
+                                               "<!-- orion2re-main-build")]
+        self.assertEqual(order, sorted(order))
         self.assertIn("\n- Workflows differ.\n", text)
+        release = self.args("release", version="2.0.3", whats_new="## What's new\n\n- x\n")
+        self.assertLess(release.index("## Install"), release.index("## What's new"))
+        self.assertLess(release.index("## What's new"), release.index("## About this build"))
+
+    def test_only_whats_new_is_shortened_to_fit_the_body_limit(self):
+        news = ["## What's new", ""] + [f"- change {n} " + "x" * 200 for n in range(1000)]
+        for kind in ("main", "release"):
+            text = self.args(kind, version="2.0.3", whats_new="\n".join(news) + "\n", workflow_note="Workflows differ.")
+            self.assertLessEqual(len(text), plan.BODY_LIMIT)
+            self.assertIn("The rest of the list was left out", text)
+            self.assertIn("- change 0 ", text)
+            self.assertNotIn("- change 999 ", text)
+            for part in ("## Install", "notarized by Apple.", "## About this build", "Workflows differ.",
+                         "Source commit", "Upstream project (GPL source)"):
+                self.assertIn(part, text)
+            self.assertEqual(bool(plan.MARKER.search(text)), kind == "main")
+            self.assertTrue(text.rstrip().endswith("-->" if kind == "main" else "orion2re/orion2re"))
 
 
 def git(cwd, *args, env=None):

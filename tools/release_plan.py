@@ -310,22 +310,38 @@ def build_notes(kind, repo, upstream_repo, version, upstream_sha, app_sha, min_o
                  f"- It is newer than upstream's latest release, [{release}]({site}/releases/tag/{release})"
                  + (f", and still says {version}." if release == f"v{version}" else "."),
                  f"- Upstream changes since {since}: {site}/compare/{old}...{upstream_sha}"]
+    intro, lines = lines[0], lines[2:]
     if workflow_note:
         lines.append(f"- {workflow_note}")
-    if whats_new:
-        lines += ["", whats_new.rstrip("\n"), ""]
-    lines += ["- You need your own original Master of Orion II game files. They are not included.",
-              "- To install, open the disk image and drag Orion2 Redone to Applications.",
-              "- Apple Silicon Macs only.",
-              f"- Requires macOS {min_os} or later.",
-              "- Signed with a Developer ID and notarized by Apple.",
-              "",
-              f"Source commit (exactly what was built): https://github.com/{repo}/commit/{source_sha}",
-              "",
-              f"Upstream project (GPL source): {site}"]
-    if kind == "main":
-        lines += ["", marker(upstream_sha, app_sha)]
-    return "\n".join(lines) + "\n"
+    install = ["## Install", "",
+               "- To install, open the disk image and drag Orion2 Redone to Applications.",
+               "- You need your own original Master of Orion II game files. They are not included.",
+               "- Apple Silicon Macs only.",
+               f"- Requires macOS {min_os} or later.",
+               "- Signed with a Developer ID and notarized by Apple."]
+    about = ["## About this build", ""] + lines + [
+        "", f"Source commit (exactly what was built): https://github.com/{repo}/commit/{source_sha}",
+        "", f"Upstream project (GPL source): {site}"]
+    tail = ["", marker(upstream_sha, app_sha)] if kind == "main" else []
+
+    def assemble(news_lines):
+        news = news_lines + [""] if news_lines else []
+        return "\n".join([intro, ""] + install + [""] + news + about + tail) + "\n"
+
+    news_lines = whats_new.rstrip("\n").split("\n") if whats_new else []
+    notes = assemble(news_lines)
+    if len(notes) > BODY_LIMIT and news_lines:
+        # Only "What's new" is shortened: the rest is short and always kept whole.
+        more = "The rest of the list was left out. See the links above."
+        budget = BODY_LIMIT - len(assemble([])) - len(more) - 100
+        full = news_lines
+        while True:
+            news_lines = limit_lines(full, max(budget, 0), more)
+            notes = assemble(news_lines)
+            if len(notes) <= BODY_LIMIT or budget <= 0:
+                break
+            budget -= 1000
+    return notes
 
 
 # --- GitHub and git access -------------------------------------------------------------
