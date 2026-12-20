@@ -50,8 +50,11 @@ def parse_otool_libraries(text):
 
 
 def linked_libraries(executable):
-    result = subprocess.run(["otool", "-L", str(executable)],
-                            capture_output=True, text=True, check=False)
+    try:
+        result = subprocess.run(["otool", "-L", str(executable)],
+                                capture_output=True, text=True, check=False)
+    except OSError as error:
+        raise OSError(f"Could not run otool -L on {executable}: {error}") from error
     if result.returncode != 0:
         raise OSError(f"otool -L failed for {executable}: {result.stderr.strip()}")
     libraries = parse_otool_libraries(result.stdout)

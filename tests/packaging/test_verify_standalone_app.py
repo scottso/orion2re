@@ -133,6 +133,14 @@ class VerifyStandaloneAppTests(unittest.TestCase):
             errors = verify.verify_bundle(self.app, MODS)
         self.assertTrue(any("otool" in e for e in errors), errors)
 
+    def test_otool_that_cannot_start_names_otool_on_any_platform(self):
+        windows_error = FileNotFoundError(
+            2, "The system cannot find the file specified")
+        with mock.patch.object(verify.subprocess, "run", side_effect=windows_error):
+            errors = verify.verify_bundle(self.app, MODS)
+        self.assertTrue(any("otool" in e and "cannot find the file" in e
+                            for e in errors), errors)
+
     def test_missing_app_is_an_error(self):
         errors = verify.verify_bundle(self.root / "nope.app", MODS, system_only)
         self.assertTrue(errors)
