@@ -4,7 +4,7 @@ Orion2 Redone retains the original 640 by 480 game interface while presenting it
 
 ## Windowed and Full-screen Display
 
-The game starts in a resizable 640 by 480 window by default. Set `interface window_width` and `interface window_height` in `data/orion2re.cfg` to change the initial window dimensions (each from 1 through 16384). Set `interface window_resizable = false;` to prevent resizing in windowed mode. Set `interface fullscreen = true;` to start in full-screen display at the desktop resolution. These settings take effect after restarting the game.
+The game starts in a resizable 640 by 480 window by default. Set `interface window_width` and `interface window_height` in `user.cfg` (see [File locations](../overview/file-locations.md)) to change the initial window dimensions (each from 1 through 16384). Set `interface window_resizable = false;` to prevent resizing in windowed mode. Set `interface fullscreen = true;` to start in full-screen display at the desktop resolution. These settings take effect after restarting the game.
 
 Set `interface window_x` and `interface window_y` to request a startup position in desktop coordinates. For example, `interface window_x = 100;` and `interface window_y = 100;` request a position near the upper-left of the primary display. Negative coordinates are allowed for displays to the left or above. Leave both settings commented out to keep automatic placement. If you set only one, SDL centers the window on the other axis. Some window managers, notably Wayland compositors, may ignore the requested position.
 
@@ -27,7 +27,7 @@ This local preference does not suppress error messages and is not stored in save
 
 ## Display Scaling
 
-Set `interface scaler` in `data/orion2re.cfg` to choose how the game image is enlarged. Close the game, edit the setting with a text editor, and restart the game. The default is `pixelart`.
+Set `interface scaler` in `user.cfg` (see [File locations](../overview/file-locations.md)) to choose how the game image is enlarged. Close the game, edit the setting with a text editor, and restart the game. The default is `pixelart`.
 
 | Choice | Appearance and use |
 | --- | --- |

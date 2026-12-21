@@ -46,4 +46,4 @@ See [Research and technology](../game-mechanics/research-and-technology.md), [Sp
 
 ## Configurable differences
 
-Many retained rules can be changed by a mod or in `data/orion2re.cfg`, including initiative, defensive fire, boarding ranges and damage, strategic crew bonuses, colony extinction, multibuild, and human autobuild presets. The [configuration reference](../../generated/configuration/index.md) gives the authoritative defaults and accepted values.
+Many retained rules can be changed by a mod or in `user.cfg`, including initiative, defensive fire, boarding ranges and damage, strategic crew bonuses, colony extinction, multibuild, and human autobuild presets. The [configuration reference](../../generated/configuration/index.md) gives the authoritative defaults and accepted values.
