@@ -84,7 +84,7 @@ jobs:
       dry_run: ${{ steps.when.outputs.dry_run }}
       date: ${{ steps.when.outputs.date }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -164,7 +164,7 @@ jobs:
       COMMIT_DATE: ${{ needs.plan.outputs.date }}
       PROPOSED_TAG: ${{ needs.plan.outputs.tag }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -256,7 +256,7 @@ jobs:
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
       # The workflow's own commit: scripts and DMG assets are only ever used from here.
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           path: trusted
@@ -271,7 +271,7 @@ jobs:
         run: python3 -I tools/release_plan.py check-workflows --repo "$GITHUB_REPOSITORY" --app-sha "$APP_SHA"
       # The source to build: exactly the commit named above. A new commit made by the prepare job
       # comes from its bundle; its parents are fetched first.
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.prepare.outputs.bundle == 'true' && github.sha || (needs.prepare.outputs.commit || needs.plan.outputs.source_sha) }}
           path: src
@@ -387,7 +387,7 @@ jobs:
     steps:
       # Only the signing script, the DMG layout and the verifier are used, all from this workflow's
       # own commit. Nothing from the built source is run, and the app is never launched.
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -491,7 +491,7 @@ jobs:
       MIN_OS: ${{ needs.sign.outputs.min_os }}
       UPSTREAM_TAG: ${{ needs.plan.outputs.upstream_tag }}
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
