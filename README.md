@@ -314,8 +314,8 @@ macOS. Mod archives are written under the build directory at `data/mods/<package
 
 Mods are not enabled automatically. Put personal settings and enabled mods in
 `data/user.cfg`, which is loaded after `data/orion2re.cfg`. For example, add
-`enable v150;` for standard 1.50, `enable v150i;` for the single-player 1.50
-Improved profile, or `enable v150i-mp;` for its multiplayer overrides.
+`enable basic;` for standard 1.50, `enable improved;` for the single-player 1.50
+Improved profile, or `enable improved-mp;` for its multiplayer overrides.
 See [Configuration](docs/content/manual/legacy-modding/configuration.md).
 
 ### 4. Run tests

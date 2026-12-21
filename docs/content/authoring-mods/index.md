@@ -49,7 +49,7 @@ Put this manifest in `data/mods/example_mod/mod.json5`:
 
 Put at least an empty file at `data/mods/example_mod/config/main.cfg`. The current loader requires the manifest to name a non-empty configuration entry point, including for a package that otherwise contains only assets or Lua.
 
-Enable the package in `data/orion2re.cfg`:
+Enable the package in `user.cfg` (see [File locations](../manual/overview/file-locations.md)):
 
 ```text
 enable example_mod;

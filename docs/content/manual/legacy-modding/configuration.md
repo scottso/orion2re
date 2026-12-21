@@ -39,7 +39,7 @@ interface scaler = pixelart;
 To override one mod setting, put the assignment after the mod's `enable` line in the same file:
 
 ```text
-enable v150i;
+enable improved;
 colony android_morale = all_droids;
 ```
 
@@ -63,7 +63,7 @@ interface scaler = pixelart;
 Use the package ID in an `enable` command:
 
 ```text
-enable v150;
+enable basic;
 ```
 
 See [Using mods](index.md) for installation, dependencies, conflicts, and package order.

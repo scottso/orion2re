@@ -104,7 +104,7 @@ An `enable` executes any newly needed manifest dependencies first, then the pack
 An assignment after `enable` overrides that package; an assignment before it may be overwritten by it. For example, no extra package is needed for a personal override:
 
 ```text
-enable v150i;
+enable improved;
 colony android_morale = all_droids;
 ```
 

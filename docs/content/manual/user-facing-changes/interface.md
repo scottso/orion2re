@@ -79,7 +79,7 @@ point in your game. It is off by default.
 
 #### Turn it on
 
-Close the game and open `data/orion2re.cfg` in a text editor. Add this line:
+Close the game and open `user.cfg` in a text editor (see [File locations](../overview/file-locations.md)). Add this line:
 
 ```cfg
 interface auto_backup = true;

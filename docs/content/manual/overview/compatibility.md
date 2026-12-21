@@ -28,7 +28,7 @@ Orion2 Redone uses `data/orion2re.cfg`. Historical 1.50 configuration files and 
 
 ## Mods
 
-Orion2 Redone mods use packages installed under `data/mods` as directories or ZIP files. A current package identifies its version, engine requirements, dependencies, and conflicts. Historical 1.50 mods are not automatically compatible with this system. The bundled `v150` package enables restored 1.50 behavior; related bundled packages declare their required dependencies.
+Orion2 Redone mods use packages installed under `data/mods` as directories or ZIP files. A current package identifies its version, engine requirements, dependencies, and conflicts. Historical 1.50 mods are not automatically compatible with this system. The bundled `basic` package enables restored 1.50 behavior; related bundled packages declare their required dependencies.
 
 The active package set is part of save and multiplayer compatibility. Keep the packages required by a game available when returning to it.
 
@@ -38,4 +38,4 @@ Players should use the same Orion2 Redone build, enabled packages, and gameplay 
 
 ## Returning from 1.50
 
-Use the Orion2 Redone executable and configuration workflow rather than the old launcher, command-line switches, or complete 1.50 configuration files. Install current package versions under `data/mods` and enable the bundled `v150` package if the restored 1.50 rules are wanted. Check controls and settings again after moving to Orion2 Redone, and keep backups of older saves before testing them.
+Use the Orion2 Redone executable and configuration workflow rather than the old launcher, command-line switches, or complete 1.50 configuration files. Install current package versions under `data/mods` and enable the bundled `basic` package if the restored 1.50 rules are wanted. Check controls and settings again after moving to Orion2 Redone, and keep backups of older saves before testing them.

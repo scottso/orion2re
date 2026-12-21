@@ -16,7 +16,7 @@ Orion2 Redone supports galaxies larger than those available in the original game
 
 The `data/orion2re.cfg` configuration file contains settings that change how the game looks, responds, and plays. For example, players can select display and interface behavior, adjust new-game and galaxy rules, and change rules for colonies, research, ships, combat, diplomacy, espionage, leaders, and events. The file can be edited with a text editor. The [configuration reference](../../generated/configuration/index.md) explains each setting, its accepted values, and its default.
 
-Mods provide a prepared collection of changes instead of requiring players to configure each rule separately. A mod may change game rules, replace game data, or add scripts. Mods are installed in `data/mods` and enabled by name in `data/orion2re.cfg`. Orion2 Redone includes optional packages for restored 1.50 behavior and related rule sets. Installed mods are not active until they are enabled, and some mods require other mods or cannot be used together.
+Mods provide a prepared collection of changes instead of requiring players to configure each rule separately. A mod may change game rules, replace game data, or add scripts. Mods are installed in `data/mods` and enabled by name in `user.cfg`. Orion2 Redone includes optional packages for restored 1.50 behavior and related rule sets. Installed mods are not active until they are enabled, and some mods require other mods or cannot be used together.
 
 ## Multiplayer
 

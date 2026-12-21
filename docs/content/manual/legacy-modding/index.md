@@ -15,10 +15,10 @@ Use only one form for the same mod ID. The package must be made for Orion2 Redon
 
 ## Enabling a mod
 
-Close the game and add an `enable` line to `data/orion2re.cfg`:
+Close the game and add an `enable` line to `user.cfg` (see [File locations](../overview/file-locations.md) for where it lives):
 
 ```text
-enable v150;
+enable basic;
 ```
 
 The name after `enable` is the package ID, not necessarily the title displayed in the game. IDs use lowercase letters, numbers, underscores, and hyphens. End each line with a semicolon.
@@ -32,7 +32,7 @@ If you want to create or convert a package, see [Authoring Mods](../../authoring
 To disable a mod, remove or comment out its `enable` line and restart the game. A `#` starts a comment:
 
 ```text
-# enable v150;
+# enable basic;
 ```
 
 To remove a mod completely, first disable it, then remove its directory or ZIP file from `data/mods`.
@@ -41,7 +41,7 @@ Do not remove a package needed by a saved game. Orion2 Redone records the requir
 
 ## Dependencies, conflicts, and load order
 
-A mod can require another package. Enabling the mod also requires its dependencies to be installed at compatible versions. For example, `v150i` requires `v150`.
+A mod can require another package. Enabling the mod also requires its dependencies to be installed at compatible versions. For example, `improved` requires `basic`.
 
 Dependencies are activated automatically. You do not need a separate `enable` line for a package that is already required by the mod you selected.
 
