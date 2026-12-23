@@ -2,14 +2,15 @@ import re
 import unittest
 from pathlib import Path
 
-WORKFLOW = Path(__file__).resolve().parents[2] / ".github" / "workflows" / "release-macos-app.yml"
+WORKFLOWS = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+WORKFLOW = WORKFLOWS / "release-macos-app.yml"
 
 
-def job_conditions():
+def job_conditions(workflow=WORKFLOW):
     """The `if:` line of each job, by job id."""
     if not WORKFLOW.is_file():
         raise unittest.SkipTest("this source has no release workflow")
-    jobs = WORKFLOW.read_text(encoding="utf-8").split("\njobs:\n", 1)[1]
+    jobs = workflow.read_text(encoding="utf-8").split("\njobs:\n", 1)[1]
     conditions = {}
     job = None
     for line in jobs.splitlines():
@@ -28,6 +29,18 @@ class ReleaseWorkflowTests(unittest.TestCase):
         for job in ("gate", "build", "sign", "publish", "finished"):
             with self.subTest(job=job):
                 self.assertIn("!cancelled()", conditions[job])
+
+    def test_ci_skips_the_mac_app_releases(self):
+        # Otherwise CI rejects their tags, or adds upstream's packages to them. The packaging
+        # and publishing jobs need these jobs, so they are skipped too.
+        conditions = job_conditions(WORKFLOWS / "ci.yml")
+        for job in ("tests", "linux-system-libs", "documentation"):
+            with self.subTest(job=job):
+                self.assertIn("!contains(github.event.release.tag_name, '-pre-release.')", conditions[job])
+                self.assertIn("!endsWith(github.event.release.tag_name, '-mac')", conditions[job])
+        for job in ("package", "attest-build", "publish-release"):
+            with self.subTest(job=job):
+                self.assertNotRegex(conditions.get(job, ""), r"always\(\)|cancelled\(\)|failure\(\)")
 
 
 if __name__ == "__main__":

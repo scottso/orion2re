@@ -13,6 +13,8 @@ permissions:
 # No concurrency cancellation: each main push keeps its own packages.
 jobs:
   tests:
+    # This fork's Mac app releases are built, tested and published by release-macos-app.yml.
+    if: ${{ !contains(github.event.release.tag_name, '-pre-release.') && !endsWith(github.event.release.tag_name, '-mac') }}
     name: Tests (${{ matrix.platform }}, ${{ matrix.sanitizers }})
     strategy:
       fail-fast: false
@@ -97,6 +99,8 @@ jobs:
         run: python3 tools/audit_test_links.py "out/build/$(uname -s)/${{ matrix.preset }}"
 
   linux-system-libs:
+    # This fork's Mac app releases are built, tested and published by release-macos-app.yml.
+    if: ${{ !contains(github.event.release.tag_name, '-pre-release.') && !endsWith(github.event.release.tag_name, '-mac') }}
     # Pinned to ubuntu-26.04 (the latest LTS) rather than ubuntu-latest:
     # only 26.04+ provides the required versions jointly (SDL3 >= 3.4
     # and Lua 5.5), and ubuntu-latest is mid-migration from 24.04 to
@@ -157,6 +161,8 @@ jobs:
 
 
   documentation:
+    # This fork's Mac app releases are built, tested and published by release-macos-app.yml.
+    if: ${{ !contains(github.event.release.tag_name, '-pre-release.') && !endsWith(github.event.release.tag_name, '-mac') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
