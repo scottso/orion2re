@@ -251,6 +251,7 @@ class Notes(unittest.TestCase):
         self.assertNotIn("may show", text)
         self.assertIn(f"commit/{C}", text)
         self.assertIn("drag Orion2 Redone to Applications", text)
+        self.assertIn(f"https://github.com/me/orion2re/blob/{C}/{plan.SAVES_HELP}", text)
         self.assertEqual(plan.MARKER.search(text).groups(), (B, APP))
         self.assertIn(f"compare/{A}...{B}", self.args("main", previous=A))
         self.assertIn("since the previous pre-release", self.args("main", previous=A))

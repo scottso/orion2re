@@ -278,6 +278,9 @@ def environment_problems(environment, policies):
     return problems
 
 
+SAVES_HELP = "docs/content/manual/overview/file-locations.md#updating-from-an-earlier-signed-mac-app"
+
+
 def build_notes(kind, repo, upstream_repo, version, upstream_sha, app_sha, min_os_intel, min_os_arm, previous, source_sha,
                 source_kind="existing", whats_new="", workflow_note="", upstream_tag=None):
     """Release notes.
@@ -317,7 +320,9 @@ def build_notes(kind, repo, upstream_repo, version, upstream_sha, app_sha, min_o
                "- To install, open the disk image and drag Orion2 Redone to Applications.",
                "- You need your own original Master of Orion II game files. They are not included.",
                f"- Requires macOS {min_os_intel} or later on Intel Macs, or macOS {min_os_arm} or later on Apple Silicon Macs.",
-               "- Signed with a Developer ID and notarized by Apple."]
+               "- Signed with a Developer ID and notarized by Apple.",
+               "- Updating from v2.0.3-mac or v2.0.4-pre-release.0? Your old saves will not appear until you "
+               f"[move them to the new folder](https://github.com/{repo}/blob/{source_sha}/{SAVES_HELP})."]
     about = ["## About this build", ""] + lines + [
         "", f"Source commit (exactly what was built): https://github.com/{repo}/commit/{source_sha}",
         "", f"Upstream project (GPL source): {site}"]

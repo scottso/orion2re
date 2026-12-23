@@ -111,12 +111,18 @@ cmd_sign() {
     codesign --verify --strict --deep --verbose=2 "$1"
 }
 
-# notarize APP|DMG: needs NOTARY_KEY_P8_BASE64, NOTARY_KEY_ID, NOTARY_ISSUER_ID. Staples on success.
+# notarize APP|DMG: needs NOTARY_PROFILE (credentials saved in the keychain, for local releases), or
+# NOTARY_KEY_P8_BASE64, NOTARY_KEY_ID and NOTARY_ISSUER_ID. Staples on success.
 cmd_notarize() {
-    cmd_require_env NOTARY_KEY_P8_BASE64 NOTARY_KEY_ID NOTARY_ISSUER_ID
-    local app=$1 scratch id status submit
+    local app=$1 scratch id status submit auth
     scratch=$(mktemp -d "$work_root/XXXXXX")
-    ( umask 077; printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$scratch/key.p8" )
+    if [ -n "${NOTARY_PROFILE:-}" ]; then
+        auth=(--keychain-profile "$NOTARY_PROFILE")
+    else
+        cmd_require_env NOTARY_KEY_P8_BASE64 NOTARY_KEY_ID NOTARY_ISSUER_ID
+        ( umask 077; printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 --decode > "$scratch/key.p8" )
+        auth=(--key "$scratch/key.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")
+    fi
     submit=$app
     case $app in
         *.dmg) ;;
@@ -125,15 +131,12 @@ cmd_notarize() {
             ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl "$app" "$submit"
             ;;
     esac
-    xcrun notarytool submit "$submit" --key "$scratch/key.p8" \
-        --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" \
-        --wait --output-format json > "$scratch/result.json" || true
+    xcrun notarytool submit "$submit" "${auth[@]}" --wait --output-format json > "$scratch/result.json" || true
     cat "$scratch/result.json"
     status=$(plutil -extract status raw -o - "$scratch/result.json" 2>/dev/null || true)
     id=$(plutil -extract id raw -o - "$scratch/result.json" 2>/dev/null || true)
     if [ "$status" != Accepted ]; then
-        [ -z "$id" ] || xcrun notarytool log "$id" --key "$scratch/key.p8" \
-            --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID" || true
+        [ -z "$id" ] || xcrun notarytool log "$id" "${auth[@]}" || true
         die "notarization status is '${status:-unknown}', not Accepted"
     fi
     xcrun stapler staple "$app"
