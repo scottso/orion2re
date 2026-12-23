@@ -21,16 +21,12 @@ namespace user_paths {
 
     inline constexpr const char XDG_MARKER_NAME[] = "xdg";
 
+    // Legacy resolver retained for existing tool/test callers; normal startup uses Init_Compact.
     // Directory arguments must end with a separator. The explicit platform flag
     // lets tests exercise XDG resolution without changing non-Linux startup.
     bool Init(const char* executable_directory, bool platform_uses_xdg, const char* installed_data_directory = nullptr);
-    // Standalone macOS app: Library folders for the user, resources_directory
-    // (the bundle's Contents/Resources/, with trailing separator) for
-    // installation files. Ignores XDG variables, the marker and writability.
-    bool Init_Mac_Application(const char* resources_directory);
-    // The user's home folder without a trailing separator, from an absolute HOME or the
-    // account database. Needs no Init.
-    bool Find_Home_Directory(std::string* home);
+    // Compact startup layout. All roots are absolute; portable retains bare save placement.
+    void Init_Compact(const std::string& writable_directory, const std::string& game_directory, bool portable);
     void Shutdown();
     bool Is_Enabled();
 
@@ -38,10 +34,6 @@ namespace user_paths {
     const char* Get_Directory(e_user_directory directory);
     std::string Save_Backup_Directory();
     const std::vector<std::string>& Get_Game_Asset_Directories();
-    // Appends a folder that is searched read-only for installation files such as
-    // LANGUAGE.INI and ORIONCD.INI, after the existing entries. Only meaningful
-    // while user paths are enabled; returns false otherwise. A repeat is not added.
-    bool Add_Game_Asset_Directory(const std::string& directory);
 
     // Isolate legacy user files for a noninteractive run; installation files
     // and asset search paths remain unchanged. Empty restores normal routing.

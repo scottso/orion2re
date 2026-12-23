@@ -1,17 +1,17 @@
 ## About this fork
 
-This is an unofficial fork of [orion2re/orion2re](https://github.com/orion2re/orion2re) that adds a standalone macOS app. It is not made or endorsed by the upstream project. For Windows, Linux, and the regular Mac version, use upstream.
+This is an unofficial fork of [orion2re/orion2re](https://github.com/orion2re/orion2re) that publishes signed and notarized macOS builds. It is not made or endorsed by the upstream project. For Windows, Linux, and the regular Mac download, use upstream.
 
 **What is different**
-- A self-contained `Orion2 Redone.app` that holds its own data. It finds an existing GOG or Steam copy of the original game, or asks for the folder, and can copy your existing saves.
-- Saves and settings are kept in your Library folder. The app never copies anything into the game folder.
 - Releases are a signed and notarized DMG for Apple Silicon, macOS 15 or later.
+- The app itself, including how it finds the original game and where it keeps your files, is upstream's. See [File locations](docs/content/manual/overview/file-locations.md#macos).
 - You still need the original game files. They are not included.
+- If you used `v2.0.3-mac` or `v2.0.4-pre-release.0`, [move your saves](docs/content/manual/overview/file-locations.md#updating-from-an-earlier-signed-mac-app) after updating.
 
-**How it relates to upstream:** the default branch, `mac-app`, has all of upstream's `main` plus the changes offered upstream in [PR #66](https://github.com/orion2re/orion2re/pull/66) and [PR #67](https://github.com/orion2re/orion2re/pull/67), which are still open.
+**How it relates to upstream:** the default branch, `mac-app`, has all of upstream's `main` plus the signing, disk image, and release tooling. Upstream added its own self-contained macOS app after [PR #67](https://github.com/orion2re/orion2re/pull/67), and this fork now uses it.
 
 **Downloads:** [github.com/scottso/orion2re/releases](https://github.com/scottso/orion2re/releases).
-`vX.Y.Z-mac` is upstream's release X.Y.Z plus the Mac app. `vX.Y.Z-pre-release.N` is a development build (a GitHub pre-release) of upstream's `main` on the way to X.Y.Z, newer than upstream's latest release. Each release's notes start with what's new since the previous one.
+`vX.Y.Z-mac` is upstream's release X.Y.Z, signed for the Mac. `vX.Y.Z-pre-release.N` is a development build (a GitHub pre-release) of upstream's `main` on the way to X.Y.Z, newer than upstream's latest release. Each release's notes start with what's new since the previous one.
 
 **Issues:** this fork only takes [issues](https://github.com/scottso/orion2re/issues) about the standalone macOS app. Report everything else, including problems with the game itself, [upstream](https://github.com/orion2re/orion2re/issues).
 
@@ -42,20 +42,26 @@ To play, download a prebuilt ZIP. You do not need CMake, Ninja, or a compiler.
    game yourself, not for installing it.
 4. If you're updating, back up `data/orion2re.cfg` first. Release ZIPs include
    the default configuration, which will replace your custom settings.
-5. Extract the ZIP's contents into your existing Master of Orion II game folder,
-   alongside the original game files, merging the included `data/` folder.
-   Packages include runtime data but no commercial game files.
-6. Launch `orion2re.exe` on Windows or `Orion2 Redone.app` on macOS
-   from that folder, rather than the original game's launcher.
+5. Extract the ZIP into the original game folder or a separate folder of your
+   choice. On Windows, extracting beside the original files in a writable
+   folder keeps saves and settings there (portable mode). Otherwise Redone
+   uses your personal files folder. The macOS app always uses that folder.
+6. Open `orion2re.exe` on Windows or `Orion2 Redone.app` on macOS. If asked,
+   select the folder or app where the original game is installed.
 
-On macOS, use Archive Utility or `ditto` to extract the ZIP, and keep the app,
-executable, and `data/` folder together so the app can find the game. The app is
-not signed or notarized by Apple, so you may need to allow it in
-System Settings / Privacy & Security.
+On Windows, keep the supplied `data/` folder beside `orion2re.exe`. On macOS,
+the `.app` can be moved on its own. It is not notarized by Apple, so you may
+need to allow it in **System Settings → Privacy & Security**.
 
 Linux is supported, but we don't currently provide prebuilt Linux packages.
 To run the game natively on Linux, you'll need to [build it from source](#build).
 The ZIP instructions above are for Windows and macOS.
+
+### Finding your optional configuration
+
+You don't need a config file to play. See the [installation and file locations
+guide](docs/content/manual/overview/file-locations.md) to find your settings and
+saves or get help choosing the original game folder.
 
 ### Verify a download
 
@@ -91,9 +97,8 @@ The workflow run shows which commit it was built from.
 Install these ZIPs in the same way as releases. Development (`main`) packages omit
 `data/orion2re.cfg`, so your configuration survives intermediate updates.
 
-On all platforms, the game uses the executable's directory for data, configuration,
-and save files, regardless of the launcher's working directory. Linux desktop
-launchers do not need a `Path=` entry pointing to the installation directory.
+Redone can be launched from any directory. Linux desktop launchers do not need
+a `Path=` entry pointing to the installation directory.
 
 ## License
 
@@ -230,12 +235,12 @@ Use a game directory appropriate for that platform, such as
 `-DORION2RE_GAME_DIR="C:/Games/Master of Orion II"` on Windows. On macOS,
 `ORION2RE_GAME_DIR` is ignored: builds never copy anything into a game folder.
 Launch `orion2re.exe` on Windows after a release build. On macOS, the
-`Orion2 Redone.app` in the build folder cannot find the original game files. Build
+`Orion2 Redone.app` in the build folder does not contain its data. Build
 the `orion2re-standalone-app` target and open the app it creates under `standalone/`
 in the build folder, or start the `orion2re` executable with
 `-game-dir "/path/to/game files"`. macOS debug builds use the `orion2re`
 executable directly. See
-[File locations](docs/content/manual/overview/file-locations.md#standalone-macos-app)
+[File locations](docs/content/manual/overview/file-locations.md#building-the-standalone-macos-app)
 for the standalone app.
 
 For additional profiles, including sanitizer and router-only builds, see
@@ -247,20 +252,15 @@ For additional profiles, including sanitizer and router-only builds, see
 Debug builds log by default. Release builds leave SDL logging and the game log
 file off unless you launch with `-log` on Linux/macOS or `/log` on Windows.
 When enabled, messages go to SDL's usual platform output and to
-`logs/game.<pid>.log` beside the standalone executable in portable mode. If you
-launch the macOS `.app` with `open -n "Orion2 Redone.app" --args -log`, look in
-the bundle's `Contents/Resources/logs/` instead. With Linux XDG paths enabled,
-the file is under `$XDG_STATE_HOME/orion2re/logs/` (by default,
-`~/.local/state/orion2re/logs/`). The standalone macOS app writes its log to
-`~/Library/Logs/orion2re/logs/`. The log is flushed after every message, so it
-can show what happened just before a crash.
+`logs/game.<pid>.log` in your [personal files folder](#finding-your-optional-configuration).
+The log is flushed after every message, so it can show what happened just before a crash.
 
 #### Debugging a crash without ASan
 
 On Windows (including the Win7 build), an unhandled native exception can
-automatically save a small minidump beside `orion2re.exe`, for example
-`crashes\2026-11-22-14-35-08.dmp` (local time, `YYYY-MM-DD-HH-MM-SS`). The game
-folder must be writable. No registry changes, admin rights, or `/log` switch
+automatically save a small minidump in `crashes/` under your
+[personal files folder](#finding-your-optional-configuration).
+No registry changes, admin rights, or `/log` switch
 are needed. The handler is disabled in ASan builds so ASan can report the fault.
 Nothing is uploaded automatically; send the dump privately along with the game
 log, if enabled.
@@ -312,10 +312,10 @@ cmake --build --preset linux-release --target deploy-supported-mods
 The second command requires `ORION2RE_GAME_DIR` to be set and is unavailable on
 macOS. Mod archives are written under the build directory at `data/mods/<package>.zip`.
 
-Mods are not enabled automatically. Put personal settings and enabled mods in
-`data/user.cfg`, which is loaded after `data/orion2re.cfg`. For example, add
-`enable basic;` for standard 1.50, `enable improved;` for the single-player 1.50
-Improved profile, or `enable improved-mp;` for its multiplayer overrides.
+To select a mod, edit your [optional configuration](#finding-your-optional-configuration).
+For example, add
+`enable v150;` for standard 1.50, `enable v150i;` for the single-player 1.50
+Improved profile, or `enable v150i-mp;` for its multiplayer overrides.
 See [Configuration](docs/content/manual/legacy-modding/configuration.md).
 
 ### 4. Run tests

@@ -1,77 +1,142 @@
-# Manual: File locations
+# Manual: Installation and file locations
 
-The native game supports portable installations on Windows, macOS, and Linux. Linux also supports system-wide installations with per-user files following the [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/). macOS can also run as a [standalone app](#standalone-macos-app) that keeps your files in your Library folder.
+You can put Orion2 Redone beside Master of Orion II or keep the two in separate
+folders. Redone reads the original game files where they are installed; you
+don't need to copy them. It uses its own `data/` folder for files that come with
+Redone and keeps your saves and settings in a **personal files folder**.
+You don't need to create or edit a config file to play.
 
-## Portable mode
+Install your copy of Master of Orion II first. If you installed from CD, apply
+the original game's 1.31 patch. Then follow the steps for your platform below.
 
-By default, the game keeps saves, settings, the Hall of Fame, and temporary files in the directory containing the executable. Configuration and mods live under `data/`. The game uses this directory regardless of the working directory of the launcher.
+## Windows
 
-Optional backup copies of your turns are kept under `data/saves/`, separate from
-your normal saves. See [Auto-backup](../user-facing-changes/interface.md#auto-backup)
-for how to turn it on, find your backups, and restore an earlier turn.
+1. Extract the Redone ZIP into the original game folder **or** a separate
+   folder of your choice. Keep Redone's `data/` folder beside `orion2re.exe`.
+2. Open `orion2re.exe`, not the original game's launcher.
 
-`ORIONCD.INI` is optional. A readable path in it adds a fallback directory for original game files, such as a CD. If the original files are already in the game directory, no INI is needed.
+If the original files are beside `orion2re.exe` and the folder allows writes,
+Redone normally keeps saves and settings beside the executable. This is called
+**portable mode**. If you install separately or the original folder is read-only,
+Redone uses your personal files folder instead. To open it, paste
+`%LOCALAPPDATA%\orion2re` into File Explorer's address bar and press Enter.
 
-On Linux, `ORION2RE_XDG=0` forces portable mode, even for a read-only installation. No XDG directories are consulted or created in that mode; the executable directory must be writable to save progress or settings. Windows and the portable macOS app keep their existing portable behavior and ignore the XDG mode controls.
+## macOS
 
-## Standalone macOS app
+Extract the ZIP with Archive Utility and open **Orion2 Redone.app**. You can
+keep the app beside the original game or move it elsewhere. The app carries its
+own Redone files and always saves outside the bundle, even when it sits beside
+the original game. Leave the files inside the app alone.
 
-On macOS there are two layouts.
+To find your personal files, choose **Go → Go to Folder…** in Finder
+(Shift+Command+G), enter `~/Library/Application Support/orion2re/`, and press
+Return. If macOS asks you to review the app, look in **System Settings → Privacy
+& Security**.
 
-- **Portable app.** `Orion2 Redone.app` sits beside the original game files. It works like portable mode above. This is the app in the release ZIP.
-- **Standalone app.** The app holds the game's own data and finds the original files by itself. Your saves, settings, and mods live in your Library folder. The standalone app is not in the release ZIP. Build it from source with the `orion2re-standalone-app` target; see [Building the standalone macOS app](#building-the-standalone-macos-app).
+### Updating from an earlier signed Mac app
 
-The rest of this section is about the standalone app.
+This applies to the disk images from the [scottso/orion2re](https://github.com/scottso/orion2re/releases)
+fork up to `v2.0.3-mac` and `v2.0.4-pre-release.0`. Those versions kept saves directly in
+`~/Library/Application Support/orion2re/`. The game now reads them from the `saves/` folder inside it.
+Close the game and copy `SAVE*.GAM`, `HOF.M2`, and `ORION2RE.RAC` into `saves/`. Settings,
+`user.cfg`, and mods stay where they are.
 
-### Where things live
+## Linux
 
-Inside the app, in `Contents/Resources/`, are the bundled mods and the default settings (`data/orion2re.cfg`). Do not edit them. They are replaced when you install a new version of the app.
+Run the Redone executable after building or installing the game. A writable
+folder containing both the executable and the original game files normally
+uses portable mode, just like on Windows. A separate or system-wide installation
+normally saves to your personal files folder instead.
 
-Your own files go in `~/Library/Application Support/orion2re/`:
+Open your home folder, turn on **Show Hidden Files** (often Ctrl+H), then open
+`.local/share/orion2re/`. If you set `XDG_DATA_HOME` to an absolute path, look in
+its `orion2re/` subfolder instead. For details on building and installing Redone,
+see [Native Linux installation](#native-linux-installation).
 
-| Files | Location |
-|---|---|
-| Saves (`SAVE*.GAM`), `HOF.M2`, last custom race `ORION2RE.RAC` | `~/Library/Application Support/orion2re/` |
-| Settings: `ORION2RE.SET`, `language.ini`, `user.cfg` | `~/Library/Application Support/orion2re/` |
-| User mods | `~/Library/Application Support/orion2re/mods/` |
-| Optional [auto-backup ZIPs](../user-facing-changes/interface.md#auto-backup) | `~/Library/Application Support/orion2re/saves/` |
-| The remembered game folder, `game-folder.txt` | `~/Library/Application Support/orion2re/` |
-| Logs | `~/Library/Logs/orion2re/logs/`, written only when the game is started with `-log` (always in debug builds) |
-| Temporary file `TEMP.TMP` | `~/Library/Caches/orion2re/` |
+## If Redone asks you to find the game
 
-The app creates these folders the first time it starts. To open the main folder in Finder, choose **Go > Go to Folder…** (Shift-Command-G) and enter `~/Library/Application Support/orion2re`.
+Redone checks beside its executable, then tries a previously chosen location
+and looks for supported Steam, GOG, and Heroic installations. If it doesn't find
+one, select the **installed Master of Orion II folder**, not the installer ZIP
+or Redone's `data/` folder. On macOS you can also select the original game's app.
+Redone remembers the location once startup succeeds.
 
-Put personal settings in `user.cfg` and install user mods as `mods/<id>/` or `mods/<id>.zip`, as described under [Configuration and mods](#configuration-and-mods). A user mod replaces a bundled mod with the same ID.
+In Steam, right-click the game in your Library and choose **Manage → Browse
+local files** to see where it is installed. A translated or modified copy may
+not be recognized automatically; try selecting it yourself. If Redone says its
+own `base.zip` cannot be opened, re-extract or reinstall **Redone** instead.
 
-The app never writes to the original game folder. It only reads from it. If the folder has a `LANGUAGE.INI`, the app uses it as the starting language until you change the language, which saves your own `language.ini` in `~/Library/Application Support/orion2re/`.
+## Find your saves and settings
 
-### Finding the original game files
+Use the personal files folder shown for your platform above. In portable mode,
+use the folder beside the Redone executable instead.
 
-The standalone app needs the original version 1.31 files from your own copy of the game. They must include `DIPLOMAT.LBX` and `PATCH13.LBX`. A folder that has only `DIPLOMAT.LBX` is an unpatched game and is not accepted.
+| What you need | Personal files folder | Portable mode |
+| --- | --- | --- |
+| Saves (`SAVE1.GAM`, etc.) | `saves/` | Beside the executable |
+| In-game settings and optional config | Directly in the personal files folder | Beside the executable |
+| Optional turn backups | `saves/backups/` | `saves/` |
+| Logs and Windows crash reports | `logs/` and `crashes/` | `logs/` and `crashes/` beside the executable |
 
-At startup the app looks for the files in this order:
+If a save no longer appears after an update or a move, it may still be in the
+old folder. Close the game and **copy** it into the new save location without
+overwriting newer saves. Redone does not move saves automatically.
+See [Auto-backup](../user-facing-changes/interface.md#auto-backup) for how to
+turn on backups and restore an earlier turn.
 
-1. The folder it remembered from last time, if it still has the files.
-2. A GOG install: an app named `Master of Orion 2` (or `Master of Orion II`) in `/Applications` or `~/Applications`. An app that contains the GOG game's `goggame-1207661633.info` file also counts. The app looks inside it for a `game` folder, or for a Boxer game box.
-3. A Steam install, under `~/Library/Application Support/Steam`. The app reads Steam's library list and looks for the game (Steam app 410980) in each library.
-4. The folder `~/.local/share/orion2re/game`.
+## Configuration and mods
 
-The first folder that works is remembered in `game-folder.txt`, so later starts are quick.
+You don't need a configuration file to play. To keep your own settings,
+create `user.cfg` in the personal files folder shown above. In portable mode,
+put it beside the Redone executable. Redone reads these files in order, skipping
+any that are missing:
 
-If none of these works, the app explains what is missing and shows a window to choose the game. Choose the Master of Orion 2 app, or the folder that holds the game files. If your choice is missing a file, the app tells you which one and asks again. Choose **Quit** or cancel to leave without starting the game.
+1. `data/orion2re.cfg` — the default configuration, when included.
+2. `data/user.cfg` — an optional settings file in Redone's `data/` folder.
+3. `user.cfg` in your personal files folder — your settings, applied last.
 
-!!! note "Steam is untested"
-    The Steam layout has not been tried with a real Steam install. If the app does not find your Steam copy, choose the folder by hand.
+Redone does not read `orion2re.cfg` from beside the executable or from your
+personal files folder. If you used such a copy before, move your custom
+settings into `user.cfg`. Nightly ZIPs still omit `orion2re.cfg`.
 
-To make the app look again, quit it and delete `game-folder.txt` from the folder above. The next start repeats the search. You can also start the executable with `-game-dir "<folder>"` to use a folder that holds the game files for one run. That folder is not remembered.
+Put add-on mods in `mods/` under the same folder as your optional config.
+Shipped mods are kept separately in `data/mods/`.
 
-### Copying existing saves
+## Advanced options
 
-The first time the standalone app starts with no saves of its own, it looks for `SAVE*.GAM` files next to the game files it found. It also looks at the top level of the app that holds them and at the folder that holds that app. If it finds some, it asks whether to copy them. Choose the folder to copy from if there are several. The original files stay where they are and are not changed.
+Most players do not need these options. Use `-` on Linux and macOS or `/` on
+Windows (for example, `/print-paths`). Quote paths with spaces.
 
-The app never replaces a save it already has. If the copy fails, you are told, nothing is left half copied, and you are asked again at the next start. If you choose Don't Copy, it does not ask again. To copy saves later, quit the game and copy your `SAVE*.GAM` files into `~/Library/Application Support/orion2re/` yourself. Copy `HOF.M2` too if you want your Hall of Fame. Only `SAVE*.GAM` files are copied for you. The question is not asked when you start the game with `-game-dir`.
+| Option | Use it to… |
+| --- | --- |
+| `-print-paths` | See the three locations Redone will use without playing or writing files. Look for `writable:` to find your personal files. |
+| `-game-dir <path>` | Select the original game's folder or app for this launch only. |
+| `-path-mode auto`, `-path-mode portable`, `-path-mode user` | Choose where saves and settings go. The default is `auto`; portable mode is not available for the macOS `.app`. |
+| `-write-dir <path>` | Choose a different folder for your saves and settings in user mode. |
+| `-data-dir <path>` | Point Redone to its own `data/` folder, the one containing `base.zip`. |
+| `-no-dialog` | Report startup errors without opening the folder picker. |
 
-### Building the standalone macOS app
+If you have a split CD installation, `ORIONCD.INI` in the original game folder
+can point to the folder containing the remaining files. Relative paths in that
+file start from the original game folder.
+
+## Native Linux installation
+
+CMake installs the executable and router under the configured `bindir`, and project runtime assets under `<datadir>/orion2re/data/`. Original proprietary game files are never included. Build before installing:
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local
+cmake --build build --target orion2re orion2re-router --parallel
+cmake --install build --component Runtime
+```
+
+Use `DESTDIR` for package staging. The installation prefix is recorded at configure time; changing only `cmake --install --prefix` does not update the executable's data path. A router-only build installs only the router.
+
+Redone uses `data/` beside the executable if it contains `base.zip`, or the
+configured system data directory otherwise. It does not look for its own
+`base.zip` in your personal files folder.
+
+## Building the standalone macOS app
 
 Configure a release build, then build the standalone target:
 
@@ -82,7 +147,7 @@ cmake --build --preset osx-release --target orion2re-standalone-app --parallel
 
 The app is created as `Orion2 Redone.app` in the `standalone/` folder inside the build folder. It needs Python 3 at build time. The build never copies anything into a game folder, and `ORION2RE_GAME_DIR` is ignored on macOS. The build also gives the app an ad-hoc signature.
 
-### Releasing the signed standalone macOS app
+## Releasing the signed standalone macOS app
 
 Maintainers build, sign, notarize, and publish the app as a disk image with the **Release standalone macOS app** workflow. It always runs on the `mac-app` branch, which must stay the repository's default branch because scheduled runs only start from the default branch. There are two kinds of build.
 
@@ -123,61 +188,3 @@ The workflow signs with the hardened runtime, notarizes with Apple, staples the 
 The release notes say which kind of build it is, then have an **Install** section (what you need and how to install), a **What's new** section, and **About this build** (the exact upstream version and commit, and links). For an upstream release (`vX.Y.Z-mac`) **What's new** is upstream's changelog section for exactly `X.Y.Z` (`docs/content/changelog.md` at the built source), with the `### macOS` entries shown apart under **Mac app changes**, and links to upstream's changelog and release page. If the fork skipped upstream versions since the previous `-mac` release, their sections are included, newest first. Headings are moved down, relative links become absolute, `@mentions` and `#123` are neutralized or linked to the upstream repository, and the text is cut at a bullet if it gets long. A missing or empty section falls back to a list of upstream's commits since the previous release. For a pre-release it is the list of upstream commits since the newest earlier pre-release (or since the latest release), at most 50 with a link to the rest, then, if there was an earlier pre-release, the commits of the Mac app itself since it. Commit subjects are escaped. The run summary shows the same text, made by the same code.
 
 The image window (background text, arrow, and icon positions) comes from the committed files `tools/dmg/background.tiff` and `tools/dmg/DS_Store`. To change it, edit and run `tools/dmg/make_layout.py` on a Mac, as described in that script, and commit the two files it writes. The workflow never runs that script.
-
-## XDG mode on Linux
-
-XDG mode is selected when:
-
-- `ORION2RE_XDG=1` is set (any nonempty value other than `0` enables it);
-- an `xdg` marker exists next to the executable; or
-- the executable directory is not writable, as in a system-wide installation.
-
-The environment override takes precedence over the marker and automatic detection.
-
-| Files | Location | Default |
-|---|---|---|
-| Configuration: `ORION2RE.SET`, `language.ini`, `user.cfg`, user `orion2re.cfg` | `$XDG_CONFIG_HOME/orion2re/` | `~/.config/orion2re/` |
-| Saves, `HOF.M2`, last custom race `ORION2RE.RAC` | `$XDG_DATA_HOME/orion2re/` | `~/.local/share/orion2re/` |
-| Optional [auto-backup ZIPs](../user-facing-changes/interface.md#auto-backup) | `$XDG_DATA_HOME/orion2re/saves/` | `~/.local/share/orion2re/saves/` |
-| User mods | `$XDG_DATA_HOME/orion2re/mods/` | `~/.local/share/orion2re/mods/` |
-| Debug and sanitizer logs | `$XDG_STATE_HOME/orion2re/logs/` | `~/.local/state/orion2re/logs/` |
-| Temporary file `TEMP.TMP` | `$XDG_CACHE_HOME/orion2re/` | `~/.cache/orion2re/` |
-
-Empty or relative XDG home-directory values fall back to the defaults under `$HOME`. Relative entries in `$XDG_DATA_DIRS` are ignored. New user directories are created with private permissions (`0700`); existing directory permissions are not changed.
-
-### Configuration and mods
-
-Put personal settings in `user.cfg` in your configuration directory. It is loaded automatically after the main configuration if present, so you do not need to copy the installed `data/orion2re.cfg`. A user copy of `orion2re.cfg`, if present, still takes precedence over the installed main configuration. Both `user.cfg` and included `.cfg` files are searched in the user configuration directory first; private mod configuration stays inside its package.
-
-Install user mods as `mods/<id>/` or `mods/<id>.zip` under the user data directory. A user package replaces an installed package with the same ID; other installed packages remain available. Do not install both directory and ZIP forms of the same ID. Enable packages in your configuration as described in [Using mods](../legacy-modding/index.md).
-
-### Original game files
-
-Provide the original version 1.31 game files from your own legitimate copy. For loose original files, the search order is:
-
-1. the resolved runtime-data directory (normally the executable directory, or the system data directory for an installed game);
-2. the executable directory, if different;
-3. `$XDG_DATA_HOME/orion2re/game/`;
-4. `$XDG_DATA_HOME/orion2re/` as a convenience fallback;
-5. `orion2re/game/` under each absolute `$XDG_DATA_DIRS` entry (default `/usr/local/share` and `/usr/share`);
-6. the optional CD path supplied by `ORIONCD.INI`.
-
-The recommended location is `~/.local/share/orion2re/game/`. `ORIONCD.INI` and the initial `language.ini` are found beside the executable, in the installed data directory, or alongside original files in the XDG locations. Once you change the language, your configuration-directory copy takes precedence.
-
-### Switching modes
-
-Files are not moved automatically. Before switching to XDG mode, copy `SAVE*.GAM`, `HOF.M2`, and `ORION2RE.RAC` into the user data directory, and `ORION2RE.SET`, `language.ini`, `user.cfg`, and any customized `orion2re.cfg` into the user configuration directory. Copy them back to their portable locations to switch back. Keep backups when switching.
-
-## Native Linux installation
-
-CMake installs the executable and router under the configured `bindir`, and project runtime assets under `<datadir>/orion2re/data/`. Original proprietary game files are never included. Build before installing:
-
-```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local
-cmake --build build --target orion2re orion2re-router --parallel
-cmake --install build --component Runtime
-```
-
-Use `DESTDIR` for package staging. The installation prefix is recorded at configure time; changing only `cmake --install --prefix` does not update the executable's data path. A router-only build installs only the router.
-
-Runtime assets are loaded beside the executable when `data/base.zip` is present, otherwise from the configured system data directory. The game does **not** automatically select a runtime tree from the user's home directory, even in XDG mode. Use the configuration and mod layers for user customization instead.

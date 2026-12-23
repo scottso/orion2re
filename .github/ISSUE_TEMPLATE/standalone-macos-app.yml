@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        This fork only takes issues about the standalone macOS app, such as installing it, opening it, finding your original game files, or copying saves.
+        This fork only takes issues about the standalone macOS app, such as installing it, opening it, or finding your original game files.
         Please report problems with the game itself [upstream](https://github.com/orion2re/orion2re/issues).
   - type: input
     id: version

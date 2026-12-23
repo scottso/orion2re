@@ -95,7 +95,7 @@ class PdfValidationTests(unittest.TestCase):
         self.path = Path(self.temporary.name) / "documentation.pdf"
         self.writer = PdfWriter()
         self.writer.add_blank_page(width=595, height=842)
-        self.writer.add_outline_item("Documentation", 0)
+        self.writer.add_outline_item(title="Documentation", page_number=0)
 
     def test_valid_pdf(self):
         self.writer.write(self.path)
@@ -108,8 +108,9 @@ class PdfValidationTests(unittest.TestCase):
             pdf.validate_pdf(self.path)
 
     def test_javascript_is_rejected(self):
-        with self.assertWarns(DeprecationWarning):
-            self.writer.add_js("app.alert('unexpected')")
+        from pypdf.actions import JavaScript
+
+        self.writer.add_open_action(JavaScript("app.alert('unexpected')"))
         self.writer.write(self.path)
         with self.assertRaisesRegex(ValueError, "JavaScript"):
             pdf.validate_pdf(self.path)
@@ -215,6 +216,24 @@ class AdvisoryTests(unittest.TestCase):
         with patch.object(audit, "locked_packages", return_value=[("test", "1.0")]), \
              patch.object(audit.urllib.request, "urlopen", return_value=response):
             audit.audit([])
+
+    def test_pillow_exception_is_limited_to_the_exact_pin_and_advisory(self):
+        accepted = {"id": "GHSA-rr9w-vmjp-9cg9"}
+        for package, vulnerabilities, allowed in (
+            (("pillow", "13.0.0"), [accepted], True),
+            (("pillow", "13.0.0"), [accepted, {"id": "NEW-ADVISORY"}], False),
+            (("pillow", "12.0.0"), [accepted], False),
+            (("other", "13.0.0"), [accepted], False),
+        ):
+            response = io.BytesIO(json.dumps({"results": [{"vulns": vulnerabilities}]}).encode())
+            with self.subTest(package=package, vulnerabilities=vulnerabilities), \
+                 patch.object(audit, "locked_packages", return_value=[package]), \
+                 patch.object(audit.urllib.request, "urlopen", return_value=response):
+                if allowed:
+                    audit.audit([])
+                else:
+                    with self.assertRaises(ValueError):
+                        audit.audit([])
 
 
 if __name__ == "__main__":

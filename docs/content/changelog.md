@@ -10,7 +10,8 @@
 
 ### macOS
 
-- Added a standalone macOS app, built from source with the `orion2re-standalone-app` target. It holds its own data, finds a GOG or Steam install of the original game, and keeps saves, settings, and mods in `~/Library/Application Support/orion2re`. If it cannot find the game, it asks you to choose the app or folder and remembers the choice. The first time it starts with no saves, it offers to copy `SAVE*.GAM` files it finds beside the game files; the originals are not changed. Steam detection has not been tried with a real Steam install. The release ZIP still contains the portable app. See [Standalone macOS app](manual/overview/file-locations.md#standalone-macos-app).
+- The `orion2re-standalone-app` build target makes the self-contained macOS app that the signed disk images use. See [Building the standalone macOS app](manual/overview/file-locations.md#building-the-standalone-macos-app).
+- Signed Mac app users: saves now belong in the `saves/` folder inside `~/Library/Application Support/orion2re`. Copy `SAVE*.GAM`, `HOF.M2`, and `ORION2RE.RAC` there from its top level; they are not moved for you. See [Updating from an earlier signed Mac app](manual/overview/file-locations.md#updating-from-an-earlier-signed-mac-app).
 - macOS builds no longer copy anything into `ORION2RE_GAME_DIR`; the setting is ignored on macOS.
 
 ### Fixes
@@ -26,6 +27,7 @@
 
 ### Modding and configuration
 
+- `colony build_queue` now uses the key you press instead of a preset number. In existing config files, change the old `0` selector to `q` and the old `10` selector to `0`. Selectors `1` through `9`, in-game shortcuts, and Autobuild preset numbers are unchanged.
 - Ships without Transporters can bomb from up to three tactical squares away by default. Change that distance with `combat bomb_range normal`. Ships with Transporters still use `combat board_range transporters`.
 - Leaders normally reach level 5 through experience alone. Set `leaders progression max_level = 6;` to let them reach level 6 without Warlord. Even with Warlord, no leader can go past level 6. See [Leader experience](manual/game-mechanics/leaders.md#experience).
 - Set `leaders instructor_xp_ratio` to give leaders a share of their empire's best eligible Instructor bonus as extra XP each turn. This is off by default and does not change XP from combat or ship-crew training.

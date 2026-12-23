@@ -66,7 +66,7 @@ These restrictions are **not a sandbox for arbitrary repository code**: MkDocs a
 
 ### Dependencies and maintenance
 
-The PDF exporter is [mkdocs-to-pdf 0.12.1](https://github.com/domWalters/mkdocs-to-pdf), maintained by Dom Walters and Hideyuki Kato (MIT), using [WeasyPrint 70.0](https://github.com/Kozea/WeasyPrint), maintained by CourtBouillon (BSD-3-Clause). [pypdf 6.21.4](https://github.com/py-pdf/pypdf) (BSD-3-Clause) validates the artifact. These are build tools, not game runtime dependencies. Installed wheels retain their upstream license notices.
+The PDF exporter is [mkdocs-to-pdf 0.12.1](https://github.com/domWalters/mkdocs-to-pdf), maintained by Dom Walters and Hideyuki Kato (MIT), using [WeasyPrint 70.0](https://github.com/Kozea/WeasyPrint), maintained by CourtBouillon (BSD-3-Clause). [pypdf 7.4.2](https://github.com/py-pdf/pypdf) (BSD-3-Clause) validates the artifact. These are build tools, not game runtime dependencies. Installed wheels retain their upstream license notices.
 
 The exporter still requires the native MIT-licensed LibSass compiler, which [reached end-of-life](https://sass-lang.com/blog/libsass-is-end-of-life/). Its use is confined to the PDF environment; do not install the exporter's `dev`, `samples`, or `all` extras. JavaScript rendering is disabled, so Chrome and Node.js are not required.
 
@@ -82,7 +82,9 @@ uv pip compile docs/requirements-pdf.in --constraint docs/requirements.lock \
 python3 tools/audit_documentation.py docs/requirements.lock docs/requirements-pdf.lock
 ```
 
-When updating an existing pin, update its constraint as well. Review the complete lock diff and audit before installing. The OSV check fails closed on known advisories or request failures; it does not replace provenance review or native-library scanning.
+When updating an existing pin, update its constraint as well. Review the complete lock diff and audit before installing. The OSV check fails closed on unaccepted advisories or request failures; it does not replace provenance review or native-library scanning.
+
+For the PDF build only, we accept [GHSA-rr9w-vmjp-9cg9](https://github.com/advisories/GHSA-rr9w-vmjp-9cg9) for the existing hash-pinned Pillow 13.0.0 wheels rather than switching to an unreviewed release or source build. The audit reports this exception and still rejects other advisories. Remove it when a fixed release has been reviewed and pinned.
 
 Run the focused regression tests using the PDF environment:
 
