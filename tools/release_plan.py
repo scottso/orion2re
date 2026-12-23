@@ -1275,6 +1275,19 @@ def cmd_check_workflows(args):
     print(f"The workflow files of {BRANCH} are those of this run ({args.app_sha[:10]})")
 
 
+def add_summary(whats_new, summary):
+    """Put a handwritten summary above the generated list of Mac app changes, or first if there is none.
+    The list has no merge commits, so it can miss a change that was made in a merge."""
+    summary = summary.strip()
+    if not summary:
+        return whats_new
+    for heading in ("### Mac app changes\n\n", "## What's new\n\n"):
+        before, found, after = whats_new.partition(heading)
+        if found:
+            return f"{before}{heading}{summary}\n\n{after}"
+    raise PlanError("The release notes have no place for the summary")
+
+
 def whats_new_from(args, context):
     return whats_new_text(args.kind, args.repo, args.upstream_repo, args.version, args.upstream_sha, args.app_sha,
                           args.source_sha, args.upstream_tag, context["previous_upstream"], context["previous_app"],
@@ -1292,6 +1305,8 @@ def cmd_notes(args):
     context = {"previous_upstream": args.previous, "previous_app": args.previous_app,
                "previous_release": args.previous_release, "previous_tag": args.previous_tag}
     text = whats_new_from(args, context)
+    if args.summary_file:
+        text = add_summary(text, Path(args.summary_file).read_text(encoding="utf-8"))
     note = workflow_difference(args.upstream_sha, args.source_sha) if args.source_kind != "existing" else ""
     notes = build_notes(args.kind, args.repo, args.upstream_repo, args.version, args.upstream_sha, args.app_sha,
                         args.min_os_intel, args.min_os_arm, args.previous or None, args.source_sha, args.source_kind, text, note,
@@ -1348,6 +1363,7 @@ def parser():
     notes.add_argument("--previous-tag", default="", help="release: upstream's previous stable release tag")
     notes.add_argument("--upstream-tag", default="", help="pre-release: upstream's latest release tag")
     notes.add_argument("--source-kind", default="existing", choices=["existing", "derived", "merge"])
+    notes.add_argument("--summary-file", default="", help="handwritten Markdown to put above the list of Mac app changes")
     news = sub.add_parser("whats-new")
     for name in ("kind", "repo", "version", "upstream-sha", "app-sha", "source-sha"):
         news.add_argument(f"--{name}", required=True)

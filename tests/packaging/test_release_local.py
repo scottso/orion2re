@@ -61,6 +61,13 @@ class LocalReleaseTests(unittest.TestCase):
         self.assert_refused(result, "")
         self.assertIn("hdiutil verify", self.calls.read_text())
 
+    def test_a_missing_or_empty_summary_stops_the_build_at_once(self):
+        empty = self.root / "empty.md"
+        empty.write_text("")
+        for arguments in (("--summary",), ("--summary", empty), ("--summary", self.root / "missing.md")):
+            with self.subTest(arguments=arguments):
+                self.assert_refused(self.run_tool("release_local.sh", "build", *arguments), "--summary needs a file")
+
     def test_notarizing_uses_the_saved_credentials(self):
         self.stand_in("xcrun", """[ "$1" != notarytool ] || echo '{"status": "Accepted", "id": "x"}'""")
         image = self.root / "a.dmg"

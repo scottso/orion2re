@@ -279,6 +279,14 @@ class Notes(unittest.TestCase):
         self.assertLess(release.index("## Install"), release.index("## What's new"))
         self.assertLess(release.index("## What's new"), release.index("## About this build"))
 
+    def test_a_summary_goes_above_the_mac_app_changes(self):
+        news = "## What's new\n\n### Upstream changes\n\n- u\n\n### Mac app changes\n\n- m\n"
+        self.assertEqual(plan.add_summary(news, "\n- s\n"), news.replace("- m", "- s\n\n- m"))
+        self.assertEqual(plan.add_summary("## What's new\n\n- u\n", "- s"), "## What's new\n\n- s\n\n- u\n")
+        self.assertEqual(plan.add_summary(news, " \n"), news)
+        with self.assertRaises(plan.PlanError):
+            plan.add_summary("", "- s")
+
     def test_only_whats_new_is_shortened_to_fit_the_body_limit(self):
         news = ["## What's new", ""] + [f"- change {n} " + "x" * 200 for n in range(1000)]
         for kind in ("main", "release"):

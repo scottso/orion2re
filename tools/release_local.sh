@@ -4,6 +4,8 @@
 #
 #   tools/release_local.sh build                 test, build, sign and notarize; publishes nothing
 #   tools/release_local.sh build --no-notarize   the same without Apple's notary service; cannot be published
+#   tools/release_local.sh build --summary FILE  put FILE's Markdown above the list of Mac app changes. That list
+#                                                leaves out merges, so describe here what a merge changed
 #   tools/release_local.sh publish FOLDER        show what would be published
 #   tools/release_local.sh publish FOLDER TAG    push that tag and create the GitHub pre-release
 #
@@ -73,12 +75,20 @@ check_signed() {
 }
 
 cmd_build() {
-    local notarize=yes identities upstream_sha version upstream_tag number tag name dmg app tests_pid app_pid arch want mode=signed
-    case ${1:-} in
-        "") ;;
-        --no-notarize) notarize=no; mode=adhoc ;;
-        *) die "unknown option: $1" ;;
-    esac
+    local notarize=yes summary="" identities upstream_sha version upstream_tag number tag name dmg app tests_pid app_pid arch want mode=signed
+    while [ $# -gt 0 ]; do
+        case $1 in
+            --no-notarize) notarize=no; mode=adhoc ;;
+            --summary)
+                [ -s "${2:-}" ] || die "--summary needs a file with text in it"
+                # Full path: the build changes folders.
+                summary="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+                shift
+                ;;
+            *) die "unknown option: $1" ;;
+        esac
+        shift
+    done
     [ "$(uname -sm)" = "Darwin arm64" ] || die "this needs an Apple silicon Mac"
 
     step "Checking the certificate and the source"
@@ -157,7 +167,8 @@ cmd_build() {
         --min-os-intel "$MIN_OS_INTEL" --min-os-arm "$MIN_OS_ARM" \
         --previous "$(printf '%s\n' "$number" | field previous_upstream)" \
         --previous-app "$(printf '%s\n' "$number" | field previous_app)" \
-        --upstream-tag "$upstream_tag" --source-sha "$commit" --source-kind merge --output "$work/notes.md"
+        --upstream-tag "$upstream_tag" --source-sha "$commit" --source-kind merge \
+        --summary-file "$summary" --output "$work/notes.md"
     printf '%s\n' "tag=$tag" "version=$version" "commit=$commit" "image=$name" "sha256=$(sha256 "$dmg")" \
         "notarized=$notarize" > "$work/release.txt"
     cd "$repo"
@@ -167,6 +178,7 @@ cmd_build() {
     step "Done. Nothing was published."
     echo "Disk image: $dmg"
     echo "Notes:      $work/notes.md"
+    [ -n "$summary" ] || echo "            They have no summary; add one with --summary if players should know about a change made in a merge."
     if [ "$notarize" = yes ]; then
         echo "Next:       tools/release_local.sh publish '$work'"
     else
@@ -215,7 +227,7 @@ cmd_publish() {
 }
 
 command=${1:-}
-[ -n "$command" ] || die "usage: $0 build [--no-notarize] | publish FOLDER [TAG]"
+[ -n "$command" ] || die "usage: $0 build [--no-notarize] [--summary FILE] | publish FOLDER [TAG]"
 shift
 case $command in
     build) cmd_build "$@" ;;
