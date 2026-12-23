@@ -3,7 +3,7 @@
 This is an unofficial fork of [orion2re/orion2re](https://github.com/orion2re/orion2re) that publishes signed and notarized macOS builds. It is not made or endorsed by the upstream project. For Windows, Linux, and the regular Mac download, use upstream.
 
 **What is different**
-- Releases are a signed and notarized DMG for Apple Silicon, macOS 15 or later.
+- Releases are a signed and notarized DMG for Intel Macs (macOS 10.15 or later) and Apple Silicon Macs (macOS 11 or later). `v2.0.3-mac` and `v2.0.4-pre-release.0` are older: they need Apple Silicon and macOS 15.
 - The app itself, including how it finds the original game and where it keeps your files, is upstream's. See [File locations](docs/content/manual/overview/file-locations.md#macos).
 - You still need the original game files. They are not included.
 - If you used `v2.0.3-mac` or `v2.0.4-pre-release.0`, [move your saves](docs/content/manual/overview/file-locations.md#updating-from-an-earlier-signed-mac-app) after updating.

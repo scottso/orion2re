@@ -60,11 +60,14 @@ cmd_verify_contents() {
     fi
 }
 
-# min-os APP: the minimum macOS version recorded in the executable.
+# min-os APP ARCH: the minimum macOS version recorded for x86_64 or arm64. Fails if the app lacks that slice.
 cmd_min_os() {
-    local info
-    info=$(otool -l "$1/Contents/MacOS/orion2re")
-    printf '%s\n' "$info" | awk '$1 == "minos" { print $2; exit }'
+    local exe="$1/Contents/MacOS/orion2re" arch=$2 info version
+    lipo "$exe" -verify_arch "$arch" || die "the app does not support $arch"
+    info=$(otool -arch "$arch" -l "$exe")
+    version=$(printf '%s\n' "$info" | awk '$1 == "minos" && !found { print $2; found = 1 }')
+    [[ "$version" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || die "could not read the minimum macOS version for $arch"
+    printf '%s\n' "$version"
 }
 
 # keychain: needs KEYCHAIN_PATH, MACOS_CERT_P12_BASE64, MACOS_CERT_PASSWORD, APPLE_TEAM_ID.

@@ -1,6 +1,6 @@
 name: Release standalone macOS app
 
-# Builds the standalone Apple Silicon app as a signed, notarized disk image. Two kinds of build:
+# Builds the standalone Universal 2 app as a signed, notarized disk image. Two kinds of build:
 #
 #  release  Upstream's stable release X.Y.Z plus our release tooling. Published as v<X.Y.Z>-mac, marked Latest.
 #           Prepared by the daily check when upstream has a new stable release without a release build
@@ -299,7 +299,7 @@ jobs:
           # What is built is exactly the committed tree.
           test -z "$(git status --porcelain --untracked-files=all)"
           echo "commit=$EXPECTED_COMMIT" >> "$GITHUB_OUTPUT"
-      - name: Set up Apple Clang ARM64
+      - name: Set up Apple Clang
         run: |
           test "$(uname -m)" = arm64
           command -v ninja >/dev/null || brew install ninja
@@ -334,6 +334,9 @@ jobs:
           app='src/out/build/Darwin/osx-release/Orion2 Redone.app'
           trusted/tools/sign_macos_app.sh verify-contents "$app"
           codesign --verify --strict --deep "$app"
+          # Both processor types must be in the app before anything is signed.
+          trusted/tools/sign_macos_app.sh min-os "$app" x86_64
+          trusted/tools/sign_macos_app.sh min-os "$app" arm64
       - name: Zip the app
         id: zip
         run: |
@@ -353,7 +356,7 @@ jobs:
         if: ${{ env.DRY_RUN == 'true' }}
         id: dmg
         run: |
-          name="Orion2-Redone-${TAG#v}-macos-arm64-adhoc.dmg"
+          name="Orion2-Redone-${TAG#v}-macos-universal2-adhoc.dmg"
           trusted/tools/sign_macos_app.sh make-dmg \
             'src/out/build/Darwin/osx-release/Orion2 Redone.app' "dist/$name"
           trusted/tools/sign_macos_app.sh check-dmg "dist/$name"
@@ -379,7 +382,8 @@ jobs:
       contents: read
     outputs:
       dmg_sha256: ${{ steps.finish.outputs.sha256 }}
-      min_os: ${{ steps.finish.outputs.min_os }}
+      min_os_intel: ${{ steps.finish.outputs.min_os_intel }}
+      min_os_arm: ${{ steps.finish.outputs.min_os_arm }}
     env:
       EXPECTED_SHA256: ${{ needs.build.outputs.zip_sha256 }}
       KIND: ${{ needs.plan.outputs.kind }}
@@ -454,9 +458,10 @@ jobs:
         id: finish
         run: |
           tools/sign_macos_app.sh check-dmg dist/signed.dmg signed
-          min_os=$(tools/sign_macos_app.sh min-os 'work/Orion2 Redone.app')
-          [[ "$min_os" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo 'Could not read the minimum macOS version' >&2; exit 1; }
-          echo "min_os=$min_os" >> "$GITHUB_OUTPUT"
+          min_os_intel=$(tools/sign_macos_app.sh min-os 'work/Orion2 Redone.app' x86_64)
+          min_os_arm=$(tools/sign_macos_app.sh min-os 'work/Orion2 Redone.app' arm64)
+          echo "min_os_intel=$min_os_intel" >> "$GITHUB_OUTPUT"
+          echo "min_os_arm=$min_os_arm" >> "$GITHUB_OUTPUT"
           echo "sha256=$(shasum -a 256 dist/signed.dmg | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -488,7 +493,8 @@ jobs:
       APP_SHA: ${{ github.sha }}
       BUILT_COMMIT: ${{ needs.build.outputs.commit }}
       DMG_SHA256: ${{ needs.sign.outputs.dmg_sha256 }}
-      MIN_OS: ${{ needs.sign.outputs.min_os }}
+      MIN_OS_INTEL: ${{ needs.sign.outputs.min_os_intel }}
+      MIN_OS_ARM: ${{ needs.sign.outputs.min_os_arm }}
       UPSTREAM_TAG: ${{ needs.plan.outputs.upstream_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -555,11 +561,11 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-mac|-pre-release\.[0-9]+)$ ]]
           latest=$(field latest)
           if [[ "$KIND" == main ]]; then
-            name="Orion2-Redone-${TAG#v}-macos-arm64.dmg"
+            name="Orion2-Redone-${TAG#v}-macos-universal2.dmg"
             title="Orion2 Redone ${VERSION} pre-release ${TAG##*.} for macOS (unofficial)"
             flags=(--prerelease --latest=false)
           else
-            name="Orion2-Redone-$VERSION-macos-arm64.dmg"
+            name="Orion2-Redone-$VERSION-macos-universal2.dmg"
             title="Orion2 Redone $VERSION for macOS (unofficial)"
             flags=("--latest=$latest")
           fi
@@ -567,7 +573,8 @@ jobs:
           cp signed/signed.dmg "dist/$name"
           (cd dist && shasum -a 256 "$name" > "$name.sha256")
           python3 -I tools/release_plan.py notes --kind "$KIND" --repo "$GITHUB_REPOSITORY" --upstream-repo "$UPSTREAM_REPO" \
-            --version "$VERSION" --upstream-sha "${UPSTREAM_SHA}" --app-sha "$APP_SHA" --min-os "$MIN_OS" \
+            --version "$VERSION" --upstream-sha "${UPSTREAM_SHA}" --app-sha "$APP_SHA" \
+            --min-os-intel "$MIN_OS_INTEL" --min-os-arm "$MIN_OS_ARM" \
             --previous "$(field previous_upstream)" --previous-app "$(field previous_app)" \
             --previous-release "$(field previous_release)" --previous-tag "$(field previous_tag)" \
             --upstream-tag "$UPSTREAM_TAG" --source-sha "$COMMIT" --source-kind "$SOURCE_KIND" --output notes.md

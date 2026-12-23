@@ -239,7 +239,7 @@ class Environment(unittest.TestCase):
 class Notes(unittest.TestCase):
     def args(self, kind, **extra):
         values = dict(kind=kind, repo="me/orion2re", upstream_repo="orion2re/orion2re", version="2.0.4",
-                      upstream_sha=B, app_sha=APP, min_os="15.0", previous=None, source_sha=C, upstream_tag="v2.0.3")
+                      upstream_sha=B, app_sha=APP, min_os_intel="10.15", min_os_arm="11.0", previous=None, source_sha=C, upstream_tag="v2.0.3")
         values.update(extra)
         return plan.build_notes(**values)
 
@@ -263,12 +263,12 @@ class Notes(unittest.TestCase):
         text = self.args("release", version="2.0.3")
         self.assertIsNone(plan.MARKER.search(text))
         self.assertIn("release/2.0.3", text)
-        self.assertIn("Requires macOS 15.0", text)
+        self.assertIn("Requires macOS 10.15 or later on Intel Macs, or macOS 11.0 or later on Apple Silicon Macs.", text)
 
     def test_install_comes_first_then_whats_new_then_about_this_build(self):
         text = self.args("main", whats_new="## What's new\n\n- x\n", workflow_note="Workflows differ.")
         order = [text.index(part) for part in ("Unofficial development build", "## Install", "drag Orion2 Redone",
-                                               "You need your own", "Apple Silicon", "Requires macOS", "notarized",
+                                               "You need your own", "Requires macOS", "notarized",
                                                "## What's new", "## About this build", "Build:", "newer than",
                                                "compare/", "Workflows differ.", "Source commit", "Upstream project",
                                                "<!-- orion2re-main-build")]

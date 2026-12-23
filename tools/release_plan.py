@@ -278,7 +278,7 @@ def environment_problems(environment, policies):
     return problems
 
 
-def build_notes(kind, repo, upstream_repo, version, upstream_sha, app_sha, min_os, previous, source_sha,
+def build_notes(kind, repo, upstream_repo, version, upstream_sha, app_sha, min_os_intel, min_os_arm, previous, source_sha,
                 source_kind="existing", whats_new="", workflow_note="", upstream_tag=None):
     """Release notes.
 
@@ -316,8 +316,7 @@ def build_notes(kind, repo, upstream_repo, version, upstream_sha, app_sha, min_o
     install = ["## Install", "",
                "- To install, open the disk image and drag Orion2 Redone to Applications.",
                "- You need your own original Master of Orion II game files. They are not included.",
-               "- Apple Silicon Macs only.",
-               f"- Requires macOS {min_os} or later.",
+               f"- Requires macOS {min_os_intel} or later on Intel Macs, or macOS {min_os_arm} or later on Apple Silicon Macs.",
                "- Signed with a Developer ID and notarized by Apple."]
     about = ["## About this build", ""] + lines + [
         "", f"Source commit (exactly what was built): https://github.com/{repo}/commit/{source_sha}",
@@ -1290,7 +1289,7 @@ def cmd_notes(args):
     text = whats_new_from(args, context)
     note = workflow_difference(args.upstream_sha, args.source_sha) if args.source_kind != "existing" else ""
     notes = build_notes(args.kind, args.repo, args.upstream_repo, args.version, args.upstream_sha, args.app_sha,
-                        args.min_os, args.previous or None, args.source_sha, args.source_kind, text, note,
+                        args.min_os_intel, args.min_os_arm, args.previous or None, args.source_sha, args.source_kind, text, note,
                         args.upstream_tag or None)
     if len(notes) > BODY_LIMIT:
         raise PlanError(f"The release notes are {len(notes)} characters long, more than GitHub allows")
@@ -1335,7 +1334,7 @@ def parser():
     verify.add_argument("--upstream-sha", required=True)
     verify.add_argument("--commit", default="HEAD")
     notes = sub.add_parser("notes")
-    for name in ("kind", "repo", "version", "upstream-sha", "app-sha", "min-os", "source-sha", "output"):
+    for name in ("kind", "repo", "version", "upstream-sha", "app-sha", "min-os-intel", "min-os-arm", "source-sha", "output"):
         notes.add_argument(f"--{name}", required=True)
     notes.add_argument("--upstream-repo", default="orion2re/orion2re")
     notes.add_argument("--previous", default="", help="pre-release: upstream commit of the newest earlier one")
