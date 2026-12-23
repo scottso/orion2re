@@ -3,7 +3,7 @@
 
 Two kinds of build exist (see docs/content/manual/overview/file-locations.md):
 
-* release: upstream's stable release X.Y.Z plus our app code, from the branch
+* release: upstream's stable release X.Y.Z plus our release tooling, from the branch
   release/X.Y.Z. Tag v<X.Y.Z>-mac.
 * main (called pre-release in user-facing text): the newest upstream main merged into mac-app. Tag
   v<VERSION of upstream main>-pre-release.<N>, published as a GitHub pre-release.
@@ -295,7 +295,7 @@ def build_notes(kind, repo, upstream_repo, version, upstream_sha, app_sha, min_o
                  else "merged automatically from mac-app, see the source commit below")
         lines = [f"Unofficial build of Orion2 Redone {version} with changes. It is not made or endorsed by the upstream project.",
                  "",
-                 f"- Build: upstream release v{version} plus the standalone macOS app code ({built}).",
+                 f"- Build: upstream release v{version} plus this fork's release tooling ({built}).",
                  f"- Upstream release: {site}/releases/tag/v{version}"]
     else:
         release = upstream_tag or f"v{version}"
@@ -305,7 +305,7 @@ def build_notes(kind, repo, upstream_repo, version, upstream_sha, app_sha, min_o
                  "and it may be unfinished.",
                  "",
                  f"- Build: a pre-release of upstream's main on the way to {version}: upstream main at commit "
-                 f"[`{upstream_sha[:10]}`]({site}/commit/{upstream_sha}), merged with our standalone macOS app code "
+                 f"[`{upstream_sha[:10]}`]({site}/commit/{upstream_sha}), merged with this fork's release tooling "
                  f"([mac-app `{app_sha[:10]}`](https://github.com/{repo}/commit/{app_sha})).",
                  f"- It is newer than upstream's latest release, [{release}]({site}/releases/tag/{release})"
                  + (f", and still says {version}." if release == f"v{version}" else "."),
@@ -511,7 +511,7 @@ def plan_release(args, upstream_url):
     source, upstream_commit = existing_release_branch(args.repo, version, upstream_url)
     if source is None:
         raise PlanError(f"The branch release/{version} does not exist on {args.repo}. Create it from upstream's "
-                        f"v{version} plus the app code first (see the release documentation), or let the daily "
+                        f"v{version} plus our release tooling first (see the release documentation), or let the daily "
                         f"check derive it.")
     ci_state, ci_message = branch_ci(args.repo, source)
     if ci_state != "success" and not args.dry_run:
@@ -811,7 +811,7 @@ def cmd_derive(args):
     if version != args.version:
         raise PlanError(f"VERSION in the derived source is '{version}', expected {args.version}")
     commit = run(["git", "commit-tree", tree, "-p", args.tag_sha, "-m",
-                  f"Add the standalone macOS app to upstream {args.version}",
+                  f"Add the signed macOS release tooling to upstream {args.version}",
                   "-m", f"Automated derivation from mac-app {args.app_sha[:10]} onto the upstream release "
                         f"commit {args.tag_sha[:10]}. Workflow files are those of mac-app."],
                  env=commit_env(args.date)).stdout.strip()
@@ -837,7 +837,7 @@ def verify_derived(commit, tag_sha, version, app_sha):
 
 def cmd_verify_derived(args):
     verify_derived(args.commit, args.tag_sha, args.version, args.app_sha)
-    print(f"{args.commit} is upstream {args.version} ({args.tag_sha[:10]}) plus the app code")
+    print(f"{args.commit} is upstream {args.version} ({args.tag_sha[:10]}) plus our release tooling")
 
 
 def cmd_bundle(args):

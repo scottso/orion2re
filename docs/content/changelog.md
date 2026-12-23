@@ -10,9 +10,7 @@
 
 ### macOS
 
-- The `orion2re-standalone-app` build target makes the self-contained macOS app that the signed disk images use. See [Building the standalone macOS app](manual/overview/file-locations.md#building-the-standalone-macos-app).
 - Signed Mac app users: saves now belong in the `saves/` folder inside `~/Library/Application Support/orion2re`. Copy `SAVE*.GAM`, `HOF.M2`, and `ORION2RE.RAC` there from its top level; they are not moved for you. See [Updating from an earlier signed Mac app](manual/overview/file-locations.md#updating-from-an-earlier-signed-mac-app).
-- macOS builds no longer copy anything into `ORION2RE_GAME_DIR`; the setting is ignored on macOS.
 
 ### Fixes
 

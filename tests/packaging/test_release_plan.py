@@ -489,7 +489,7 @@ class ReleaseRequests(unittest.TestCase):
 
 
 class Derive(unittest.TestCase):
-    """Deriving an upstream release plus our app code, in throwaway repositories.
+    """Deriving an upstream release plus our release tooling, in throwaway repositories.
 
     History: base commit, then R (the release), then M (later upstream main). mac-app contains M, or
     only R, or (equal case) the release is M itself.

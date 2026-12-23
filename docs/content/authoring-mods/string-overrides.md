@@ -30,7 +30,7 @@ independent of the selected language.
 Standard [VFS precedence](vfs-and-assets.md#resolution-order) applies, including loose overrides and mounted packages.
 A complete LBX file in a higher-priority layer suppresses the matching JSON5
 sidecar from lower-priority layers. For example, VDC's `techdesc.lbx` takes
-precedence over basic's `techdesc.json5` when VDC is above basic. A sidecar at the
+precedence over v150's `techdesc.json5` when VDC is above v150. A sidecar at the
 same priority as its LBX, or above it, still replaces the listed strings. This
 rule is rechecked when strings are loaded after
 mounting, unmounting, or reordering packages.
@@ -125,6 +125,6 @@ above; merely creating a matching JSON5 filename does not enable support.
 6. Test substitutions with real game data, including plural forms and line wrapping.
 7. Test the packaged ZIP without loose development copies.
 
-The bundled basic mod's English JSON5 files under `data/mods/basic/data/` provide
+The bundled v150 mod's English JSON5 files under `data/mods/v150/data/` provide
 examples of sparse overrides, including event substitution tokens. See also
 [Testing and troubleshooting](testing.md).

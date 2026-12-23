@@ -1,6 +1,6 @@
 # Manual: Included game mods
 
-Orion2 Redone includes the optional packages below. They are installed with the game but are not enabled automatically. Enable a package by adding its line to `user.cfg` (see [File locations](../overview/file-locations.md) for where it lives), then restart the game. The former names `v150`, `v150i`, and `v150i-mp` still work as aliases for `basic`, `improved`, and `improved-mp`.
+Orion2 Redone includes the optional packages below. They are installed with the game but are not enabled automatically. Enable a package by adding its line to `data/orion2re.cfg`, then restart the game.
 
 Dependencies must also be installed. The game reports missing dependencies and conflicts during startup. See [Using mods](index.md) for installation and troubleshooting.
 
@@ -8,13 +8,13 @@ Dependencies must also be installed. The game reports missing dependencies and c
 
 | Package | Purpose | Requirements and compatibility | Enable line |
 | --- | --- | --- | --- |
-| Basic (`basic`) | Minimal mod that corrects help texts and graphics. Also enables a couple interface parameters. | Base package for several other included mods. | `enable basic;` |
-| Improved (`improved`) | Adds rebalanced race picks, improved AI ship designs, and revised tactical-combat rules to the Basic mod. | Requires `basic`. | `enable improved;` |
-| Improved Multiplayer (`improved-mp`) | Adds multiplayer race picks, map and noreport to the Improved mod. | Requires `improved` and the script-bearing `mirror_hw` package. All players need compatible copies of the complete dependency set. | `enable improved-mp;` |
-| ICE (`ice`) | Applies ICE 35 balance, difficulty, map, resource, and new game behavior. | Requires `basic`. | `enable ice;` |
+| Basic (`v150`) | Minimal mod that corrects help texts and graphics. Also enables a couple interface parameters. | Base package for several other included mods. | `enable v150;` |
+| Improved (`v150i`) | Adds rebalanced race picks, improved AI ship designs, and revised tactical-combat rules to the Basic mod. | Requires `v150`. | `enable v150i;` |
+| Improved Multiplayer (`v150i-mp`) | Adds multiplayer race picks, map and noreport to the Improved mod. | Requires `v150i` and the script-bearing `mirror_hw` package. All players need compatible copies of the complete dependency set. | `enable v150i-mp;` |
+| ICE (`ice`) | Applies ICE 35 balance, difficulty, map, resource, and new game behavior. | Requires `v150`. | `enable ice;` |
 | ICE-X (`ice-x`) | Adds harder AI and Antaran settings to the ICE mod. | Requires and loads after `ice`. | `enable ice-x;` |
-| VDC-GM3 (`vdc-gm3`) | Applies VDC-GM3 balance changes, VDC-GM3 map, interface, resource, and lot's of technology changes. | Requires `basic`, and `mirror_exhw`. Conflicts with `ice`, `ice-x`, `mirror`, `mirror_hw`, and `improved`. | `enable vdc-gm3;` |
-| Version 1.2 mod (`v120`) | Approximates version 1.2 rules, including its Creative cost, Psilon design, selected ship designs, and selected weapon values. | Requires `basic`. Conflicts with `ice`, `melee`, `improved`, and `vdc-gm3`. | `enable v120;` |
+| VDC-GM3 (`vdc-gm3`) | Applies VDC-GM3 balance changes, VDC-GM3 map, interface, resource, and lot's of technology changes. | Requires `v150`, and `mirror_exhw`. Conflicts with `ice`, `ice-x`, `mirror`, `mirror_hw`, and `v150i`. | `enable vdc-gm3;` |
+| Version 1.2 mod (`v120`) | Approximates version 1.2 rules, including its Creative cost, Psilon design, selected ship designs, and selected weapon values. | Requires `v150`. Conflicts with `ice`, `melee`, `v150i`, and `vdc-gm3`. | `enable v120;` |
 | Melee (`melee`) | Provides the 1.50 two-player Melee mode and its compact tournament map. | Intended for two-player tactical competition rather than a normal campaign. | `enable melee;` |
 
 ## Galaxy and setup packages
@@ -23,7 +23,7 @@ Dependencies must also be installed. The game reports missing dependencies and c
 | --- | --- | --- | --- |
 | Full Mirror (`mirror`) | Splits the galaxy into identical mirrored sectors so every player receives the same start. | Do not combine with a profile that declares a conflict with it. | `enable mirror;` |
 | Full Mirror except home systems (`mirror_exhw`) | Mirrors galaxy sectors while preserving each player's generated home system. | Required by `vdc-gm3`. | `enable mirror_exhw;` |
-| Only Home Systems Mirrored (`mirror_hw`) | Copies one selected player's unoccupied home-system orbits to every other home system. | Required by `improved-mp`; conflicts with `vdc-gm3`. | `enable mirror_hw;` |
+| Only Home Systems Mirrored (`mirror_hw`) | Copies one selected player's unoccupied home-system orbits to every other home system. | Required by `v150i-mp`; conflicts with `vdc-gm3`. | `enable mirror_hw;` |
 | Random Technology Tree (`randtech`) | Randomizes the global technology tree before player technologies are assigned. | Uses a script; all multiplayer participants must use a compatible copy. | `enable randtech;` |
 
 ## Optional rule packages
@@ -38,7 +38,7 @@ The package table gives a short description. The following larger changes are us
 
 ### Improved mod
 
-The `improved` package changes more than AI ship designs and race-pick costs. Toxic colonies can become Barren by building a Recyclotron. Excess research beyond twice the current field cost is retained, and accumulated research is not discarded when the current technology is acquired from spying, capture, or an artifact world.
+The `v150i` package changes more than AI ship designs and race-pick costs. Toxic colonies can become Barren by building a Recyclotron. Excess research beyond twice the current field cost is retained, and accumulated research is not discarded when the current technology is acquired from spying, capture, or an artifact world.
 
 Tactical combat uses strict ship initiative: each ship can Wait once, and ships that waited act in reverse initiative order. Ship statistics update during the combat turn as damage, cloaking, tractor beams, captures, and other effects occur. Missiles and torpedoes move at the end of each turn, volleys launched in different turns do not merge, and long-range beam attacks use the simplified accuracy formula.
 
@@ -63,13 +63,13 @@ The `v120` package approximates older version 1.2 rules. Home systems may contai
 Enable the package you want. Its installed dependencies are activated automatically. For example:
 
 ```text
-enable improved;
+enable v150i;
 ```
 
 For Improved Multiplayer:
 
 ```text
-enable improved-mp;
+enable v150i-mp;
 ```
 
 When enabling more than one independent package, list the highest-priority package last. Put personal setting overrides after the relevant `enable`. If the game reports a conflict or required order, correct the enabled package set as directed and restart.

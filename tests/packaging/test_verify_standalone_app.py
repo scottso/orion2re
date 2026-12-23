@@ -33,7 +33,7 @@ def system_only(_executable):
 def make_bundle(root):
     app = root / "Orion2 Redone.app"
     files = ["Contents/Info.plist", "Contents/MacOS/orion2re",
-             "Contents/Resources/orion2re.icns", "Contents/Resources/LICENSE",
+             "Contents/Resources/orion2re.icns",
              "Contents/Resources/data/base.zip",
              "Contents/Resources/data/orion2re.cfg",
              "Contents/Resources/data/mods/one.zip",
@@ -68,10 +68,10 @@ class VerifyStandaloneAppTests(unittest.TestCase):
 
     def test_missing_files_are_reported(self):
         (self.app / "Contents/Resources/data/mods/two.zip").unlink()
-        (self.app / "Contents/Resources/LICENSE").unlink()
+        (self.app / "Contents/Resources/orion2re.icns").unlink()
         errors = self.errors()
         self.assertTrue(any("two.zip" in e for e in errors))
-        self.assertTrue(any("LICENSE" in e for e in errors))
+        self.assertTrue(any("orion2re.icns" in e for e in errors))
 
     @unittest.skipIf(sys.platform == "win32", "Creating symlinks requires Unix")
     def test_symlink_is_rejected(self):

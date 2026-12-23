@@ -107,7 +107,7 @@ Supported operators are `=`, `<`, `<=`, `>`, and `>=`. Caret, tilde, wildcard, l
 
 `conflicts` lists package IDs that may not be active together. Use a conflict when combining the packages would be invalid, not merely because they override the same value or asset.
 
-`load_after` is an ordering assertion, not a dependency and not an automatic sorter. If `patch` declares `load_after: ["overhaul"]`, list `patch` after `overhaul` in `user.cfg` (see [File locations](../manual/overview/file-locations.md)). The engine checks the required relation.
+`load_after` is an ordering assertion, not a dependency and not an automatic sorter. If `patch` declares `load_after: ["overhaul"]`, list `patch` after `overhaul` in `orion2re.cfg`. The engine checks the required relation.
 
 ## Priority and application order
 

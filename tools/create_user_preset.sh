@@ -30,10 +30,6 @@ if command -v wslpath >/dev/null 2>&1 && [[ "$game_path" == /mnt/* ]]; then
     game_path=$(wslpath -m "$game_path")
 fi
 
-if [[ "$(uname -s)" == "Darwin" ]]; then
-    echo "NOTE: ORION2RE_GAME_DIR has no effect on macOS; builds never copy into a game folder." >&2
-fi
-
 mkdir -p "$(dirname "$OUTPUT_PATH")"
 
 quote='"'

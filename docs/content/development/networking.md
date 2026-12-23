@@ -83,7 +83,7 @@ Turn selection retains the established gameplay host while its player is human, 
 
 ## Network debug logging
 
-Add this setting to `user.cfg` on both peers (see [File locations](../manual/overview/file-locations.md)):
+Add this setting to `orion2re.cfg` on both peers:
 
 ```text
 interface net_debug_enabled = true;

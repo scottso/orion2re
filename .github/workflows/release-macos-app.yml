@@ -2,7 +2,7 @@ name: Release standalone macOS app
 
 # Builds the standalone Apple Silicon app as a signed, notarized disk image. Two kinds of build:
 #
-#  release  Upstream's stable release X.Y.Z plus our app code. Published as v<X.Y.Z>-mac, marked Latest.
+#  release  Upstream's stable release X.Y.Z plus our release tooling. Published as v<X.Y.Z>-mac, marked Latest.
 #           Prepared by the daily check when upstream has a new stable release without a release build
 #           (then it waits for approval like a main build), or started by hand from the branch
 #           release/X.Y.Z with no approval step. Source: release/X.Y.Z when that branch exists, otherwise
@@ -34,7 +34,7 @@ on:
   workflow_dispatch:
     inputs:
       kind:
-        description: 'release: upstream release plus our app code (branch release/<version>). main: upstream main merged into mac-app'
+        description: 'release: upstream release plus our release tooling (branch release/<version>). main: upstream main merged into mac-app'
         required: true
         type: choice
         options: [release, main]
@@ -326,12 +326,12 @@ jobs:
       - name: Configure macOS Release
         working-directory: src
         run: cmake --preset osx-release
-      - name: Build standalone macOS app
+      - name: Build the macOS app
         working-directory: src
-        run: cmake --build --preset osx-release --target orion2re-standalone-app --parallel
+        run: cmake --build --preset osx-release --target orion2re-app --parallel
       - name: Verify the app
         run: |
-          app='src/out/build/Darwin/osx-release/standalone/Orion2 Redone.app'
+          app='src/out/build/Darwin/osx-release/Orion2 Redone.app'
           trusted/tools/sign_macos_app.sh verify-contents "$app"
           codesign --verify --strict --deep "$app"
       - name: Zip the app
@@ -339,7 +339,7 @@ jobs:
         run: |
           mkdir dist
           ditto -c -k --keepParent --norsrc --noextattr --noqtn --noacl \
-            'src/out/build/Darwin/osx-release/standalone/Orion2 Redone.app' dist/app.zip
+            'src/out/build/Darwin/osx-release/Orion2 Redone.app' dist/app.zip
           trusted/tools/sign_macos_app.sh check-zip dist/app.zip
           echo "sha256=$(shasum -a 256 dist/app.zip | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -355,7 +355,7 @@ jobs:
         run: |
           name="Orion2-Redone-${TAG#v}-macos-arm64-adhoc.dmg"
           trusted/tools/sign_macos_app.sh make-dmg \
-            'src/out/build/Darwin/osx-release/standalone/Orion2 Redone.app' "dist/$name"
+            'src/out/build/Darwin/osx-release/Orion2 Redone.app' "dist/$name"
           trusted/tools/sign_macos_app.sh check-dmg "dist/$name"
           echo "name=$name" >> "$GITHUB_OUTPUT"
       - name: Upload the ad hoc disk image

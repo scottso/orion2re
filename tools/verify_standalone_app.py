@@ -19,7 +19,7 @@ EXECUTABLE = "Contents/MacOS/orion2re"
 
 def expected_files(mods):
     files = {"Contents/Info.plist", EXECUTABLE,
-             f"{RESOURCES}/orion2re.icns", f"{RESOURCES}/LICENSE",
+             f"{RESOURCES}/orion2re.icns",
              f"{RESOURCES}/data/base.zip", f"{RESOURCES}/data/orion2re.cfg"}
     files.update(f"{RESOURCES}/data/mods/{mod}.zip" for mod in mods)
     return files

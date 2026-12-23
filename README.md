@@ -236,9 +236,6 @@ Use a game directory appropriate for that platform, such as
 `orion2re.exe` on Windows or `Orion2 Redone.app` on macOS after a release build.
 macOS debug builds use the `orion2re` executable directly.
 
-In this fork, `ORION2RE_GAME_DIR` is ignored on macOS, so builds never copy anything into a
-game folder. Open `Orion2 Redone.app` from the build folder instead.
-
 For additional profiles, including sanitizer and router-only builds, see
 [`CMakePresets.json`](CMakePresets.json). The `linux-router` preset builds only
 `orion2re-router`, not the game.

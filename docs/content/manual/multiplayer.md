@@ -80,7 +80,7 @@ The router is built as a separate program and might not be included in every gam
 
 ### Connect the game to the router
 
-The router operator gives every player its DNS name or IPv4 address and port. Configure the endpoint in `user.cfg` (see [File locations](overview/file-locations.md)) before starting the game:
+The router operator gives every player its DNS name or IPv4 address and port. Configure the endpoint in `data/orion2re.cfg` before starting the game:
 
 ```cfg
 interface router = "router.example.com:47800";
@@ -141,7 +141,7 @@ If a player disconnects, that empire becomes AI-controlled and the remaining pla
 
 The turn host is asked before the empire is handed over to AI. **Yes** hands over control and continues the game. **No** writes an autosave (`SAVE10.GAM`) without changing the disconnected player's empire to AI, then ends the game for everyone. The other players receive a notice and return to the main menu. If the drop interrupts turn resolution, the autosave uses the checkpoint taken before resolution began. If saving fails, the prompt stays open.
 
-To keep the previous behavior and continue without a prompt, add this local setting to the host's `user.cfg`:
+To keep the previous behavior and continue without a prompt, add this local setting to the host's `data/orion2re.cfg`:
 
 ```text
 multiplayer silent_player_drop = true;

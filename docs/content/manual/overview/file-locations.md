@@ -136,22 +136,11 @@ Redone uses `data/` beside the executable if it contains `base.zip`, or the
 configured system data directory otherwise. It does not look for its own
 `base.zip` in your personal files folder.
 
-## Building the standalone macOS app
-
-Configure a release build, then build the standalone target:
-
-```sh
-cmake --preset osx-release
-cmake --build --preset osx-release --target orion2re-standalone-app --parallel
-```
-
-The app is created as `Orion2 Redone.app` in the `standalone/` folder inside the build folder. It needs Python 3 at build time. The build never copies anything into a game folder, and `ORION2RE_GAME_DIR` is ignored on macOS. The build also gives the app an ad-hoc signature.
-
 ## Releasing the signed standalone macOS app
 
 Maintainers build, sign, notarize, and publish the app as a disk image with the **Release standalone macOS app** workflow. It always runs on the `mac-app` branch, which must stay the repository's default branch because scheduled runs only start from the default branch. There are two kinds of build.
 
-**Release builds** follow upstream's stable releases. Version 2.0.4, for example, is exactly upstream's 2.0.4 plus the standalone app code, published as `v2.0.4-mac` and marked Latest. The daily check (below) prepares one automatically when upstream publishes a new stable release (no draft or pre-release) that has no release build on the fork. Only releases newer than the newest `-mac` release count; older ones are never filled in. You can also start one by hand from the Actions tab: set `kind` to `release` and `version` to `2.0.4`. A manual start needs the branch `release/2.0.4` and no approval. The source is `release/X.Y.Z` when that branch exists on the fork. Push it, and wait for the **CI and packages** workflow (`ci.yml`) to pass for that exact commit; a real release run stops if CI is missing, still running, or failed (a dry run only reports it, and the daily check just waits). The full tests are not repeated for it. A manual start stops if the tag or release already exists, if upstream has no stable release `vX.Y.Z`, or if the branch does not contain upstream's tag.
+**Release builds** follow upstream's stable releases. Version 2.0.4, for example, is exactly upstream's 2.0.4 plus this fork's release tooling, published as `v2.0.4-mac` and marked Latest. The daily check (below) prepares one automatically when upstream publishes a new stable release (no draft or pre-release) that has no release build on the fork. Only releases newer than the newest `-mac` release count; older ones are never filled in. You can also start one by hand from the Actions tab: set `kind` to `release` and `version` to `2.0.4`. A manual start needs the branch `release/2.0.4` and no approval. The source is `release/X.Y.Z` when that branch exists on the fork. Push it, and wait for the **CI and packages** workflow (`ci.yml`) to pass for that exact commit; a real release run stops if CI is missing, still running, or failed (a dry run only reports it, and the daily check just waits). The full tests are not repeated for it. A manual start stops if the tag or release already exists, if upstream has no stable release `vX.Y.Z`, or if the branch does not contain upstream's tag.
 
 If the branch does not exist, the daily check derives the source itself. It makes one commit on top of upstream's tag `vX.Y.Z`, as `github-actions[bot]`, with a three-way merge: the base is the newest upstream `main` commit that `mac-app` contains, ours is the tag, theirs is `mac-app`. Whatever upstream changed between that base and the tag comes from the tag, and what `mac-app` changed since the base comes from `mac-app`, so the result has no upstream code newer than the tag. This works whether the tag is newer than, equal to, or older than that base commit. The `VERSION` file must equal `X.Y.Z`. `.github/workflows` is exactly `mac-app`'s (see below), not upstream's from the tag. Any other conflict stops the run with the conflicting files listed, before anyone is asked to approve, and the same tag is not tried again until `mac-app` has a new commit or someone starts the workflow by hand. When it conflicts (for example, a release older than the upstream code in `mac-app`), make the branch by hand:
 
