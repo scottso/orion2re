@@ -1,19 +1,10 @@
 ## About this fork
 
-This is an unofficial fork of [orion2re/orion2re](https://github.com/orion2re/orion2re) that publishes signed and notarized macOS builds. It is not made or endorsed by the upstream project. For Windows, Linux, and the regular Mac download, use upstream.
+**The signed Mac builds have moved to [scottso/orion2re-releases](https://github.com/scottso/orion2re-releases).** Get [new downloads](https://github.com/scottso/orion2re-releases/releases) and report [problems with the Mac download](https://github.com/scottso/orion2re-releases/issues) there.
 
-**What is different**
-- Releases are a signed and notarized DMG for Intel Macs (macOS 10.15 or later) and Apple Silicon Macs (macOS 11 or later). `v2.0.3-mac` and `v2.0.4-pre-release.0` are older: they need Apple Silicon and macOS 15.
-- The app itself, including how it finds the original game and where it keeps your files, is upstream's. See [File locations](docs/content/manual/overview/file-locations.md#macos).
-- You still need the original game files. They are not included.
-- If you used `v2.0.3-mac` or `v2.0.4-pre-release.0`, [move your saves](docs/content/manual/overview/file-locations.md#updating-from-an-earlier-signed-mac-app) after updating.
+This is an unofficial fork of [orion2re/orion2re](https://github.com/orion2re/orion2re). It is not made or endorsed by the upstream project. It no longer publishes releases; its [older Mac builds](https://github.com/scottso/orion2re/releases), up to `v2.0.4-pre-release.1`, stay available. If you used `v2.0.3-mac` or `v2.0.4-pre-release.0`, [move your saves](https://github.com/scottso/orion2re-releases/blob/main/docs/moving-saves.md) after updating.
 
-**How it relates to upstream:** the default branch, `mac-app`, has all of upstream's `main` plus the signing, disk image, and release tooling. Upstream added its own self-contained macOS app after [PR #67](https://github.com/orion2re/orion2re/pull/67), and this fork now uses it.
-
-**Downloads:** [github.com/scottso/orion2re/releases](https://github.com/scottso/orion2re/releases).
-`vX.Y.Z-mac` is upstream's release X.Y.Z, signed for the Mac. `vX.Y.Z-pre-release.N` is a development build (a GitHub pre-release) of upstream's `main` on the way to X.Y.Z, newer than upstream's latest release. Each release's notes start with what's new since the previous one.
-
-**Issues:** this fork only takes [issues](https://github.com/scottso/orion2re/issues) about the standalone macOS app. Report everything else, including problems with the game itself, [upstream](https://github.com/orion2re/orion2re/issues).
+For Windows, Linux, the regular Mac download, and problems with the game itself, use [upstream](https://github.com/orion2re/orion2re).
 
 ---
 
