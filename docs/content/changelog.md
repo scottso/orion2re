@@ -13,6 +13,7 @@
 
 - Bulk ship relocation confirmations no longer reveal the names of unexplored destination systems.
 - Fixed a bug that could prevent new games from starting with bundled mirror mods, including Improved Multiplayer, when some home colony owners weren't visible to the local player. The map now updates star ownership after the mirror mod finishes setting up the galaxy.
+- Restored the starting reveal radius on newly generated mirrored maps, including VDC-GM3.
 - Auto combat no longer hangs when the AI picks a missile that's out of range of its area weapon.
 - When you load a save with a damaged ship build queue, the warning now appears on the main game screen rather than over the closing Load Game dialog.
 - AI treaty replies no longer thank you repeatedly for a gift or bring up gifts from past conversations. This doesn't change whether the AI accepts a treaty.
@@ -24,7 +25,7 @@
 
 ### Modding and configuration
 
-- `colony build_queue` and `colony autobuild default` now use key labels instead of preset numbers. In existing config files, change the old `0` to `q` and the old `10` to `0`. Labels `1` through `9`, in-game shortcuts, and the Autobuild prompt's preset numbers are unchanged.
+- `colony build_queue`, `colony autobuild default`, and the in-game Autobuild prompt now use key labels. In existing config files, change the old `0` to `q` and the old `10` to `0`. Labels `1` through `9`, in-game shortcuts, and saved Autobuild assignments are unchanged.
 - Ships without Transporters can bomb from up to three tactical squares away by default. Change that distance with `combat bomb_range normal`. Ships with Transporters still use `combat board_range transporters`.
 - The maximum skill level that leaders in the service of non-Warlord races normally can achieve is level 5. Set `leaders progression max_level = 6;` to let them reach skill level 6 without Warlord. Even with Warlord, no leader can go past level 6. See [Leader experience](manual/game-mechanics/leaders.md#experience).
 - Set `leaders instructor_xp_ratio` to give leaders a share of their empire's best eligible Instructor bonus as extra XP each turn. This is off by default and does not change XP from combat or ship-crew training.
@@ -48,6 +49,7 @@ These changes apply when the named mod is enabled, not to every game profile.
 - On Windows, macOS, and Linux, you can install Redone separately from Master of Orion II. Redone looks for supported Steam, GOG, and Heroic installs at startup. If it can't find the original game, choose its folder when prompted; Redone remembers your choice after a successful launch.
 - The macOS app and separate or read-only installations now keep saves, settings, and logs in a [personal files folder](manual/overview/file-locations.md#find-your-saves-and-settings). Writable Windows and Linux installs beside the original game still use portable mode by default. If an old save doesn't appear, copy it to the new save folder; Redone doesn't move it for you.
 - Redone loads `data/orion2re.cfg`, then `data/user.cfg`, then `user.cfg` in your personal files folder (or beside the executable in portable mode), skipping files that aren't there. Move custom settings from `orion2re.cfg` to `user.cfg` so release updates don't overwrite them. Use [`-print-paths` or `/print-paths` on Windows](manual/overview/file-locations.md#advanced-options) to see which folders Redone will use.
+- The macOS download is now a Universal 2 ZIP. It runs on Intel Macs with macOS 10.15 or later and Apple Silicon Macs with macOS 11 or later.
 - The macOS app now includes its own executable and game resources, so you can move it without keeping the separate executable or `data/` folder beside it. macOS ZIPs no longer include `__MACOSX` metadata entries.
 
 ### Development and testing
