@@ -13,8 +13,6 @@ permissions:
 # No concurrency cancellation: each main push keeps its own packages.
 jobs:
   tests:
-    # This fork's Mac app releases are built, tested and published by release-macos-app.yml.
-    if: ${{ !contains(github.event.release.tag_name, '-pre-release.') && !endsWith(github.event.release.tag_name, '-mac') }}
     name: Tests (${{ matrix.platform }}, ${{ matrix.sanitizers }})
     strategy:
       fail-fast: false
@@ -42,7 +40,7 @@ jobs:
       ASAN_OPTIONS: halt_on_error=1
       UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.sha }}
           submodules: recursive
@@ -99,8 +97,6 @@ jobs:
         run: python3 tools/audit_test_links.py "out/build/$(uname -s)/${{ matrix.preset }}"
 
   linux-system-libs:
-    # This fork's Mac app releases are built, tested and published by release-macos-app.yml.
-    if: ${{ !contains(github.event.release.tag_name, '-pre-release.') && !endsWith(github.event.release.tag_name, '-mac') }}
     # Pinned to ubuntu-26.04 (the latest LTS) rather than ubuntu-latest:
     # only 26.04+ provides the required versions jointly (SDL3 >= 3.4
     # and Lua 5.5), and ubuntu-latest is mid-migration from 24.04 to
@@ -112,7 +108,7 @@ jobs:
       SDL_VIDEODRIVER: dummy
       SDL_AUDIODRIVER: dummy
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.event_name == 'release' && github.event.release.tag_name || github.sha }}
           submodules: recursive
@@ -161,14 +157,12 @@ jobs:
 
 
   documentation:
-    # This fork's Mac app releases are built, tested and published by release-macos-app.yml.
-    if: ${{ !contains(github.event.release.tag_name, '-pre-release.') && !endsWith(github.event.release.tag_name, '-mac') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     env:
       RELEASE_VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || 'main' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
           submodules: recursive
@@ -252,7 +246,7 @@ jobs:
     env:
       RELEASE_VERSION: ${{ github.event_name == 'release' && github.event.release.tag_name || 'main' }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ github.sha }}
           submodules: recursive

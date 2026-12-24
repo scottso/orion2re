@@ -9,10 +9,6 @@
 - When you [zoom out past the classic range](manual/user-facing-changes/galaxy-setup.md#navigating-large-maps), stars and black holes stay the same size as they were at the old zoom limit.
 - The Turn Summary now shows how many settlers are on their way to each destination and how many turns until they arrive.
 
-### macOS
-
-- Signed Mac app users: saves now belong in the `saves/` folder inside `~/Library/Application Support/orion2re`. Copy `SAVE*.GAM`, `HOF.M2`, and `ORION2RE.RAC` there from its top level; they are not moved for you. See [Updating from an earlier signed Mac app](manual/overview/file-locations.md#updating-from-an-earlier-signed-mac-app).
-
 ### Fixes
 
 - Bulk ship relocation confirmations no longer reveal the names of unexplored destination systems.

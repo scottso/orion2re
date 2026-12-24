@@ -1,5 +1,0 @@
-blank_issues_enabled: false
-contact_links:
-  - name: Anything else, including the game itself
-    url: https://github.com/orion2re/orion2re/issues
-    about: This fork only takes issues about the standalone macOS app. Please report everything else upstream.
