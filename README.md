@@ -2,7 +2,7 @@
 
 **The signed Mac builds have moved to [scottso/orion2re-releases](https://github.com/scottso/orion2re-releases).** Get [new downloads](https://github.com/scottso/orion2re-releases/releases) and report [problems with the Mac download](https://github.com/scottso/orion2re-releases/issues) there.
 
-This is an unofficial fork of [orion2re/orion2re](https://github.com/orion2re/orion2re). It is not made or endorsed by the upstream project. It no longer publishes releases; its [older Mac builds](https://github.com/scottso/orion2re/releases), up to `v2.0.4-pre-release.1`, stay available. If you used `v2.0.3-mac` or `v2.0.4-pre-release.0`, [move your saves](https://github.com/scottso/orion2re-releases/blob/main/docs/moving-saves.md) after updating.
+This is an unofficial fork of [orion2re/orion2re](https://github.com/orion2re/orion2re). It is not made or endorsed by the upstream project. It no longer publishes releases; its older Mac builds have moved too, and their source stays here under the same tags. If you used `v2.0.3-mac` or `v2.0.4-pre-release.0`, [move your saves](https://github.com/scottso/orion2re-releases/blob/main/docs/moving-saves.md) after updating.
 
 For Windows, Linux, the regular Mac download, and problems with the game itself, use [upstream](https://github.com/orion2re/orion2re).
 
