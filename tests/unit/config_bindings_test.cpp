@@ -61,6 +61,7 @@
 #include "game/settler.h"
 #include "game/tech.h"
 #include "game/techinit.h"
+#include "../fixtures/game_state.h"
 
 namespace {
     bool Append_Decoded_(const char* source, config::s_config_write_set* write_set, config::s_cfg_diagnostic* diagnostic) {
@@ -2015,6 +2016,25 @@ DOCTEST_TEST_CASE("alternate diplomacy preserves the classic default") {
     DOCTEST_CHECK(diplomac::alternate_diplomacy == 1);
 }
 
+DOCTEST_TEST_CASE("AI sneak attack population check defaults off and binds from the AI namespace") {
+    config::s_config_state state;
+    DOCTEST_REQUIRE(config::Initialize_Defaults(&state));
+    DOCTEST_REQUIRE(config::Commit_State(&state));
+    DOCTEST_CHECK(diplomac::sneak_attack_population_check == 0);
+
+    config::s_config_write_set writes;
+    config::s_cfg_diagnostic diagnostic;
+    DOCTEST_REQUIRE(Append_Decoded_(
+        "ai sneak_attack_population_check = true;", &writes, &diagnostic));
+    DOCTEST_REQUIRE(config::Apply_Write_Set(&writes, &state, &diagnostic));
+    DOCTEST_REQUIRE(config::Commit_State(&state));
+    DOCTEST_CHECK(diplomac::sneak_attack_population_check == 1);
+
+    DOCTEST_REQUIRE(config::Initialize_Defaults(&state));
+    DOCTEST_REQUIRE(config::Commit_State(&state));
+    DOCTEST_CHECK(diplomac::sneak_attack_population_check == 0);
+}
+
 DOCTEST_TEST_CASE("starting relations preserve the complete 1.50 matrix") {
     const int16_t expected[diplomac::STARTING_RELATIONS_RACE_COUNT][diplomac::STARTING_RELATIONS_RACE_COUNT] = {
         {0, 0, -24, 24, 0, 0, -12, 0, -24, 0, 12, 0, 24, 0},
@@ -3505,6 +3525,45 @@ DOCTEST_TEST_CASE("Instructor XP ratio only changes per-turn leader awards") {
     DOCTEST_CHECK_FALSE(Append_Decoded_(
         "leaders instructor_xp_ratio = 1/0;", &writes, &diagnostic));
     configure_ratio("leaders instructor_xp_ratio = 0/1;");
+}
+
+DOCTEST_TEST_CASE("leader XP ceiling changes stored XP without raising level limits") {
+    test::s_game_state world;
+    config::s_config_state state;
+    DOCTEST_REQUIRE(config::Initialize_Defaults(&state));
+    DOCTEST_REQUIRE(config::Commit_State(&state));
+    DOCTEST_CHECK(OFFICER::xp_cap == 30000);
+
+    config::s_config_write_set writes;
+    config::s_cfg_diagnostic diagnostic;
+    DOCTEST_CHECK_FALSE(Append_Decoded_("leaders xp_cap = -1;", &writes, &diagnostic));
+    writes.writes.clear();
+    DOCTEST_CHECK_FALSE(Append_Decoded_("leaders xp_cap = 32768;", &writes, &diagnostic));
+    writes.writes.clear();
+    DOCTEST_REQUIRE(Append_Decoded_("leaders xp_cap = 32767;", &writes, &diagnostic));
+    DOCTEST_REQUIRE(config::Apply_Write_Set(&writes, &state, &diagnostic));
+    DOCTEST_REQUIRE(config::Commit_State(&state));
+    DOCTEST_CHECK(OFFICER::xp_cap == 32767);
+
+    auto& leader = world.leaders[0];
+    leader.player_index = 0;
+    leader.type = LEADER_TYPE_SHIP;
+    leader.status = 1;
+    leader.xp = 30000;
+    OFFICER::Check_For_Officer_Level();
+    DOCTEST_CHECK((leader.xp == 30001));
+    DOCTEST_CHECK(OFFICER::Owned_Officer_Level(0) == 4); // Level 5.
+    DOCTEST_CHECK(leader.display_level_popup == 0);
+
+    MOX::player[0].traits[TRAIT_WARLORD] = 1;
+    OFFICER::Give_Officer_XP(0, 0, 4000);
+    DOCTEST_CHECK((leader.xp == 32767));
+    DOCTEST_CHECK(OFFICER::Owned_Officer_Level(0) == 5); // Level 6.
+    DOCTEST_CHECK(leader.display_level_popup == 0);
+
+    DOCTEST_REQUIRE(config::Initialize_Defaults(&state));
+    DOCTEST_REQUIRE(config::Commit_State(&state));
+    DOCTEST_CHECK(OFFICER::xp_cap == 30000);
 }
 
 DOCTEST_TEST_CASE("leader Warlord setting preserves the classic default") {
@@ -6253,6 +6312,60 @@ DOCTEST_TEST_CASE("raid item count preserves the 1.50 default and bounds") {
         &diagnostic));
 }
 
+DOCTEST_TEST_CASE("opposed combat roll caps and raid margins preserve classic defaults and bind independently") {
+    config::s_config_state state;
+    DOCTEST_REQUIRE(config::Initialize_Defaults(&state));
+    DOCTEST_REQUIRE(config::Commit_State(&state));
+    DOCTEST_CHECK(BOARDING::boarding.raid_roll_random_bonus.attacker == 100);
+    DOCTEST_CHECK(BOARDING::boarding.raid_roll_random_bonus.defender == 100);
+    DOCTEST_CHECK(BOARDING::boarding.capture_roll_random_bonus.attacker == 100);
+    DOCTEST_CHECK(BOARDING::boarding.capture_roll_random_bonus.defender == 100);
+    DOCTEST_CHECK(invasion::settings.roll_random_bonus.attacker == 100);
+    DOCTEST_CHECK(invasion::settings.roll_random_bonus.defender == 100);
+    DOCTEST_CHECK(BOARDING::boarding.raid_component_damage_margin == 20);
+    DOCTEST_CHECK(BOARDING::boarding.raid_defender_casualty_margin == 50);
+    DOCTEST_CHECK(BOARDING::boarding.raid_attacker_casualty_margin == 50);
+
+    config::s_config_write_set writes;
+    config::s_cfg_diagnostic diagnostic;
+    DOCTEST_REQUIRE(Append_Decoded_(
+        "combat boarding raid_roll_random_bonus attacker = 33;"
+        "combat boarding raid_roll_random_bonus defender = 0;"
+        "combat boarding capture_roll_random_bonus attacker = 34;"
+        "combat boarding capture_roll_random_bonus defender = 35;"
+        "combat invasion roll_random_bonus attacker = 36;"
+        "combat invasion roll_random_bonus defender = 37;"
+        "combat boarding raid_component_damage_margin = 0;"
+        "combat boarding raid_defender_casualty_margin = 25;"
+        "combat boarding raid_attacker_casualty_margin = 32767;",
+        &writes, &diagnostic));
+    DOCTEST_REQUIRE(config::Apply_Write_Set(&writes, &state, &diagnostic));
+    DOCTEST_REQUIRE(config::Commit_State(&state));
+    DOCTEST_CHECK(BOARDING::boarding.raid_roll_random_bonus.attacker == 33);
+    DOCTEST_CHECK(BOARDING::boarding.raid_roll_random_bonus.defender == 0);
+    DOCTEST_CHECK(BOARDING::boarding.capture_roll_random_bonus.attacker == 34);
+    DOCTEST_CHECK(BOARDING::boarding.capture_roll_random_bonus.defender == 35);
+    DOCTEST_CHECK(invasion::settings.roll_random_bonus.attacker == 36);
+    DOCTEST_CHECK(invasion::settings.roll_random_bonus.defender == 37);
+    DOCTEST_CHECK(BOARDING::boarding.raid_component_damage_margin == 0);
+    DOCTEST_CHECK(BOARDING::boarding.raid_defender_casualty_margin == 25);
+    DOCTEST_CHECK(BOARDING::boarding.raid_attacker_casualty_margin == 32767);
+
+    for (const char* invalid : {
+             "combat boarding raid_roll_random_bonus attacker = 101;",
+             "combat boarding capture_roll_random_bonus defender = -1;",
+             "combat invasion roll_random_bonus attacker = 101;",
+             "combat boarding raid_component_damage_margin = -1;",
+             "combat boarding raid_defender_casualty_margin = 32768;",
+         }) {
+        writes.writes.clear();
+        DOCTEST_CHECK_FALSE(Append_Decoded_(invalid, &writes, &diagnostic));
+    }
+
+    DOCTEST_REQUIRE(config::Initialize_Defaults(&state));
+    DOCTEST_REQUIRE(config::Commit_State(&state));
+}
+
 DOCTEST_TEST_CASE("boarding result auto-close preserves the classic default") {
     config::s_config_state state;
     DOCTEST_REQUIRE(config::Initialize_Defaults(&state));
@@ -6627,6 +6740,32 @@ DOCTEST_TEST_CASE("crew quality data preserves native defaults and binds signed 
     DOCTEST_REQUIRE(config::Initialize_Defaults(&state));
     DOCTEST_REQUIRE(config::Commit_State(&state));
     DOCTEST_CHECK(std::memcmp(MOX::crew_data, defaults, sizeof(defaults)) == 0);
+}
+
+DOCTEST_TEST_CASE("crew XP ceiling binds independently of the Elite threshold") {
+    config::s_config_state state;
+    DOCTEST_REQUIRE(config::Initialize_Defaults(&state));
+    DOCTEST_REQUIRE(config::Commit_State(&state));
+    DOCTEST_CHECK(ERICNET::crew_xp_cap == 0);
+
+    config::s_config_write_set writes;
+    config::s_cfg_diagnostic diagnostic;
+    DOCTEST_REQUIRE(Append_Decoded_("combat crew_xp_cap = 65535;", &writes, &diagnostic));
+    DOCTEST_REQUIRE(config::Apply_Write_Set(&writes, &state, &diagnostic));
+    DOCTEST_REQUIRE(config::Commit_State(&state));
+    DOCTEST_CHECK(ERICNET::crew_xp_cap == 65535);
+    DOCTEST_CHECK(MOX::crew_data[CREW_QUALITY_ELITE].experience == 500);
+
+    writes.writes.clear();
+    DOCTEST_CHECK_FALSE(Append_Decoded_("combat crew_xp_cap = 65536;", &writes, &diagnostic));
+    writes.writes.clear();
+    DOCTEST_REQUIRE(Append_Decoded_("combat crew_xp_cap = 499;", &writes, &diagnostic));
+    DOCTEST_REQUIRE(config::Apply_Write_Set(&writes, &state, &diagnostic));
+    DOCTEST_CHECK_FALSE(config::Commit_State(&state));
+
+    DOCTEST_REQUIRE(config::Initialize_Defaults(&state));
+    DOCTEST_REQUIRE(config::Commit_State(&state));
+    DOCTEST_CHECK(ERICNET::crew_xp_cap == 0);
 }
 
 DOCTEST_TEST_CASE("ship-design rebuild policy binds by technology field") {

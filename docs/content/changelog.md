@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+### Fixes
+
+- Accepting an AI technology exchange now counts as acceptance no matter which technology you choose. Reported by SeriousToni.
+- Fixed an out-of-bounds write when AI ship autodesign rejects missiles or torpedoes for insufficient damage. Weapon selection is unchanged. Reported by SeriousToni.
+- Corrected swapped variable names for the demanding and paying empires’ tech tiers in the diplomacy code. The calculation is unchanged. Reported by SeriousToni.
+- In hotseat games, AI sneak-attack dialogue now addresses the defending player. A missing betrayal record no longer produces garbage text or risks a crash. Reported by SeriousToni.
+- Loading a newly written save preserves which empires can use each free ship slot. The save format version is unchanged, and older saves still load. Reported by SeriousToni.
+- Reloading a save no longer changes where future Antaran raids start near the map edge. Reported by SeriousToni.
+- AI ambassadors now use the right betrayal reason and war target, announce retaliation when you cancel an agreement, and no longer confuse who paid tribute in stock dialogue. Reported by SeriousToni.
+- AI empires now count trade and research separately when negotiating with each other. Reported by SeriousToni.
+- The network debugger now labels local and host IDs correctly, including between turns, and no longer tags AI empires as local. Multiplayer gameplay is unchanged. Reported by SeriousToni.
+
+### Modding and configuration
+
+- Set `ai sneak_attack_population_check = true;` to let a non-pacifist AI with at least 1.5 times its target's population qualify for the sneak-attack strength bonus without a large fleet advantage. Off by default for classic behavior. Reported by SeriousToni.
+
 ## 2.0.4
 
 ### Interface and startup
@@ -25,6 +43,7 @@
 
 ### Modding and configuration
 
+- Mods can tune attacker and defender random rolls independently for [ship Raid and Capture](manual/game-mechanics/raiding-and-orbital-assault.md#raiding) and [planetary invasion](manual/game-mechanics/satellites-and-ground-defenses.md#planetary-invasion-rolls). Raid damage and casualty margins are also configurable. Defaults preserve classic combat.
 - `colony build_queue`, `colony autobuild default`, and the in-game Autobuild prompt now use key labels. In existing config files, change the old `0` to `q` and the old `10` to `0`. Labels `1` through `9`, in-game shortcuts, and saved Autobuild assignments are unchanged.
 - Ships without Transporters can bomb from up to three tactical squares away by default. Change that distance with `combat bomb_range normal`. Ships with Transporters still use `combat board_range transporters`.
 - The maximum skill level that leaders in the service of non-Warlord races normally can achieve is level 5. Set `leaders progression max_level = 6;` to let them reach skill level 6 without Warlord. Even with Warlord, no leader can go past level 6. See [Leader experience](manual/game-mechanics/leaders.md#experience).
